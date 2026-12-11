@@ -390,7 +390,7 @@ The system deletes the messages of a status topic after the copy to Elasticsearc
 | Subscriber does not confirm (UC-003) | The system does not acknowledge the message. The subscription gives it again with a higher attempt number. The retry limit sends it to the dead-letter queue |
 | Elasticsearch is down | The log accepts events during an outage of 1 hour (NFR-009). The status topics keep their messages. The copy continues when the index accepts documents |
 | Index lost | The system does not rebuild an index from the log. The management of the data in Elasticsearch, such as a restore from a backup, is outside the system (UC-008 BR-007) |
-| Log full | The producer waits for the global hold time and then gets an error. The system never discards an event (FR-006) |
+| Log full | The producer waits up to `spring.pulsar.producer.send-timeout` and then gets an error. The system never discards an event (FR-006) |
 | Registry cannot be read at start | The service does not start (UC-001 A13) |
 | Registry is read-only | The system rejects a change (UC-001 A11) |
 | Poison event | The retry limit sends it to the dead-letter queue. The subscription continues |

@@ -5,20 +5,20 @@ independent of how the team documents its architecture. The Layers table says wh
 each technical layer: `/use-case-implement` runs the Skill column bottom-up, `/use-case-test` runs the Test skill
 column from the integration layer up, and `/use-case-coverage` searches for the markers in the last table.
 
-**Last updated:** 2026-12-09
+**Last updated:** 2026-12-11
 
 ## Layers
 
 | Layer       | Technology | Skill | Test skill | Location |
 |-------------|------------|-------|------------|----------|
-| Migration   | – (JDBC registry profile creates its own table by schema script; no migration skill) | – | – | `src/main/resources` |
-| Persistence | Spring Data repositories for the event registry: JDBC, MongoDB or Neo4j (profile), plus a read-only registry loaded from a JSON file. Apache Pulsar client for the event log (durable subscriptions) and the status topics | – | – | `org.infosmid.event.registry`, `org.infosmid.event.pulsar` |
-| Service     | Spring Boot services; the whole registry is loaded and kept in memory | `spring-service` | `spring-service-test` | `org.infosmid.event.service` |
-| API         | Spring Boot web (REST), used by UC-002 (publish) and UC-003 (subscribe, receive, acknowledge, discard or fail events). UC-004 is a library in the service of the Subscriber and has no REST layer | `spring-rest` | `spring-rest-test` | `org.infosmid.event.api` |
+| Migration   | – (the MVP has no database) | – | – | – |
+| Persistence | Event registry loaded from an application resource and kept in memory. Apache Pulsar client for the event log (durable subscriptions), the status topics and the audit topic | – | – | `core`: `org.infosmid.event.core.registry`; `service`: `org.infosmid.event.pulsar` |
+| Service     | Spring Boot services. The service and the library keep the whole registry in memory | `spring-service` | `spring-service-test` | `service`: `org.infosmid.event.service`; `client`: `org.infosmid.event.client` |
+| API         | Spring Boot web (REST): publish an event (UC-002), list the event types (UC-001) and read the index status (UC-008). UC-004 is a library and has no REST layer | `spring-rest` | `spring-rest-test` | `service`: `org.infosmid.event.api` |
 | UI          | – | – | – | – |
 | E2E         | – | – | – | – |
 
-**Observability:** The service and the library of UC-004 use Micrometer with OpenTelemetry. Micrometer records the metrics and the timers of each operation. The OpenTelemetry bridge exports them with the traces. This applies to all layers above and to FR-128, FR-129 and NFR-019. The place where the observability record is published is open (OQ-239). No layer skill covers observability, so `/use-case-implement` builds it from its own knowledge.
+**Observability:** The service and the library of UC-004 use Micrometer with OpenTelemetry. Micrometer records the metrics and the timers of each operation. The OpenTelemetry bridge exports them with the traces. This applies to all layers above and to FR-128, FR-129 and NFR-019. No layer skill covers observability, so `/use-case-implement` builds it from its own knowledge.
 
 **Integration layer:**
 
@@ -34,31 +34,53 @@ layer's tests run in process and exercise every layer below it, so `/use-case-te
 above it and writes no tests of their own for the layers below unless a run names them
 (`/use-case-test UC-001 persistence`).
 
-## Registry implementations
+## Event registry
 
-Chosen by Spring profile. One profile is active at a time. Each loads the whole registry into memory at start and
-keeps it current on every write; a query or a send reads memory only.
+The MVP has one registry implementation. The service and the library each load the event types from an application resource at start. Each keeps them in memory, and a publish or a listener reads memory only (FR-029).
 
-| Profile    | Backing store | Writable | Notes |
-|------------|---------------|----------|-------|
-| `jdbc`     | Relational database, Spring Data JDBC | Yes | Simple CRUD repository |
-| `mongodb`  | MongoDB, Spring Data MongoDB | Yes | Simple CRUD repository |
-| `neo4j`    | Neo4j, Spring Data Neo4j | Yes | Simple CRUD repository |
-| `readonly` | None. Loads from a JSON file that the configuration names before start | No | Registry changes are rejected; no backing store is used |
+- The module `core` holds the code that loads the resource, because the client and the service share it.
+- The service and the library use the resource of the same release (OQ-287).
+- The library does not call the service to read the event types.
+- Each entry has the version 1.
+
+A database registry is deferred (FR-130).
 
 ## Module layout
 
-Flat single Maven module `org.infosmid:event-service`, Java 25, root package `org.infosmid.event`.
+Maven multi-module build with the parent `org.infosmid:event-service-parent`, Spring Boot 4.0.x and Java 25.
+The artifact name of the `service` module is `event-service-api`.
+Each other artifact name is `event-service-` and the directory name.
+
+| Module    | Contents | Depends on | Root package |
+|-----------|----------|------------|--------------|
+| `model`   | The interfaces that the client, the core and the service share | – | `org.infosmid.event.model` |
+| `core`    | All functions that the client and the service share, for example the load of the event registry | `model` | `org.infosmid.event.core` |
+| `client`  | The library of the Subscriber. It loads the event types from the application resource. It listens with Spring Pulsar (UC-004) | `core` | `org.infosmid.event.client` |
+| `service` | The Spring Boot application. It accepts events with HTTP and publishes them with Spring Pulsar | `core` | `org.infosmid.event` |
+
+The `service` module has these packages:
 
 - `api`: REST controllers and DTOs.
-- `service`: registry service with the in-memory registry, query planning, publish and query logic.
-- `registry`: the registry store port and one adapter per profile.
+- `service`: registry service with the in-memory registry and publish logic.
+- `registry`: not used in the MVP.
 - `pulsar`: access to the event log, its durable subscriptions and the status topics.
+
+The integration tests are the `*IT` classes. Maven Failsafe runs them in `./mvnw verify`.
+They use Testcontainers with these images:
+
+- Apache Pulsar 5.0.1, in `client` and `service`.
+- Elasticsearch 9.2, in `service`.
 
 ## API contract
 
-REST over JSON for UC-002 and UC-003. UC-003 has operations to subscribe and receive events, to acknowledge them, and to discard or fail them. Base path and the error format (RFC 9457 Problem Details) are not fixed yet;
-see `docs/open_questions.md` OQ-040.
+REST over JSON for these operations:
+
+- publish an event (UC-002)
+- list the event types (UC-001)
+- read the index status (UC-008)
+
+The base path and the error format (RFC 9457 Problem Details) are not fixed yet.
+The operations of UC-003 are deferred.
 
 ## Commands
 
