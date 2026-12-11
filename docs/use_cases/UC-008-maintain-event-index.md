@@ -5,89 +5,91 @@
 **Use Case ID:** UC-008  
 **Use Case Name:** Maintain Event Index  
 **Primary Actor:** Platform Operator  
-**Goal:** See if the messages of each topic reached the index, with their ingestion times and problems, so that the Platform Operator knows if the index is synchronized  
+**Goal:** Know if the messages of each topic reached the index and how long the index can still hold new data  
 **Trigger:** Platform Operator asks for the index status, or the period of the asynchronous job of the system ends (A5)  
-**Status:** Draft  
+**Status:** Approved  
 
-**Requirements:** [FR-015, FR-035, FR-039, FR-040, FR-094, FR-107, FR-113, FR-123, FR-124, FR-125, FR-126, FR-127, FR-128, FR-129, NFR-003, NFR-009, NFR-016, NFR-019, NFR-020, C-002, C-003, C-017, C-018, C-020](../requirements.md)  
+**Requirements:** [FR-015, FR-035, FR-039, FR-040, FR-094, FR-113, FR-123, FR-125, FR-126, FR-127, FR-128, FR-129, NFR-003, NFR-008, NFR-009, NFR-016, NFR-019, NFR-020, C-002, C-003, C-017, C-018, C-020](../requirements.md)  
 **Layers:** API
 
-The replication to the index needs no maintenance. Pulsar IO copies the topics of the event types, and the system configures it when it creates the topic (UC-001 BR-007). This use case checks the result.
+The replication to the index needs no maintenance. The system configures it at each start (UC-001 BR-007, UC-001 BR-020). This use case checks the result. BR-001, BR-002, BR-005 and BR-007 give background, and no step checks them. External monitoring watches the backlog of the sinks (BR-016). The API gives the index status, and the service layer below it also runs the periodic job (BR-012).
 
 ## Preconditions
 
-- Platform Operator is authenticated, for a request of the Platform Operator
 - Each topic of an event type and each status topic has a sink (UC-001 BR-007)
-- Each topic of the 'regulated' namespace has a regulated topic listener (UC-001 BR-007)
-- Elasticsearch holds the event index, the event delivery index and the two audit indexes, each with a strict mapping
-- The system keeps a map of topics with the last 2 messages that it sent to each topic (BR-008)
+- The subscription audit topic has a sink (UC-001 BR-020)
+- Elasticsearch holds the event index, the event delivery index and the subscription change index, each with a strict mapping (UC-001 BR-022)
+- The system keeps the map of last messages in memory (BR-008)
 - The ingest pipeline of Elasticsearch adds the field 'ingested_at' to each document (FR-127)
-- A global configuration property gives the period of the asynchronous job (BR-012)
+- Global configuration properties give the period of the job, the amount of index data and the alarm period
 
 ## Main Success Scenario
 
 1. Platform Operator asks for the index status.
-2. System checks that Platform Operator may read the index status.
-3. System reads the map of topics. For each topic, the map holds the last 2 messages that the system sent to it, each with its identity and its publish time.
-4. System asks the index of each topic for each message of the map, by its identity (BR-013).
-5. System marks each message that the index holds as synchronized. It calculates the ingestion time from the Ingested At time of the index document. It logs the ingestion time and updates the minimum, maximum and average of the topic (BR-009).
-6. System reports the URL of Elasticsearch and the list of topics. For each topic, it reports its messages, whether the index holds them, the latest, minimum, maximum and average ingestion time, and each problem.
-7. System publishes the observability record of the execution (BR-011).
+2. System collects the last messages of each topic from the map and from the topic (BR-008, BR-013).
+3. System asks the index of each topic for each of these messages, by its identity.
+4. System marks each message that the index holds as synchronized, and calculates its ingestion time (BR-009).
+5. System measures the index data and estimates the duration until it exceeds the configured amount (BR-014).
+6. System publishes this estimate as an INFO observation (BR-014).
+7. System reports the status of the messages, the ingestion times, the problems and the estimate (BR-015).
+8. System publishes the observability record of the execution (BR-011).
 
 ## Alternative Flows
 
-### A1: Platform Operator Is Not Permitted
+### A1: Index Capacity Is Near the Limit
 
-**Trigger:** Platform Operator may not read the index status (step 2)  
+**Trigger:** The estimated duration is shorter than the configured alarm period (step 6)  
 **Flow:**
 
-1. System refuses the request.
-2. System publishes the observability record with the outcome FAILED (BR-011).
-3. Use case ends.
-
-### A2: Map Holds No Message
-
-**Trigger:** The map holds no message for any topic (step 3)  
-**Flow:**
-
-1. System reports the URL of Elasticsearch and that the map holds no message, because no message exists on any topic yet (BR-008).
+1. System publishes the estimate as an ALERT observation instead of an INFO observation.
 2. Use case continues at step 7.
+
+### A2: Topics Hold No Message
+
+**Trigger:** No topic and no entry of the map gives a message (step 2)  
+**Flow:**
+
+1. System records that no message exists on any topic yet.
+2. Use case continues at step 5.
 
 ### A3: Index Is Not Available
 
-**Trigger:** The index does not answer (step 4)  
+**Trigger:** The index does not answer (step 3 or step 5)  
 **Flow:**
 
-1. System reports that it cannot reach the index and gives no status of the messages. In a periodic run, the system logs the problem and sends no report.
-2. System publishes the observability record with the outcome FAILED (BR-011).
-3. Use case ends.
+1. System reports that it cannot reach the index and gives no status of the messages.
+2. In a periodic run, the system logs the problem and sends no report.
+3. System publishes the observability record with the outcome FAILED (BR-011).
+4. Use case ends.
 
 ### A4: Message Is Not in the Index
 
-**Trigger:** The index does not hold a message of the map (step 5)  
+**Trigger:** The index does not hold a collected message (step 4)  
 **Flow:**
 
 1. System marks the message as pending when its age is within the freshness limit (BR-004).
-2. System marks the message as a problem when its age is longer than the freshness limit. The report names the topic, the identity of the message and the age.
-3. Use case continues at step 6.
+2. System marks the message as a problem when it is older than the freshness limit.
+3. System records the topic, the identity and the age of each problem.
+4. Use case continues at step 5.
 
 ### A5: Period of the Job Ends
 
 **Trigger:** The period of the asynchronous job ends (step 1)  
 **Flow:**
 
-1. System starts the calculation without an actor (BR-012).
-2. System does steps 3 to 5 for the map.
-3. System publishes the latest ingestion time of each topic as observability data (BR-012).
-4. Use case continues at step 7.
+1. System starts the check without an actor (BR-012).
+2. System does steps 2 to 6.
+3. System publishes the latest ingestion time of each topic and each problem as observability data.
+4. Use case continues at step 8.
 
 ## Postconditions
 
 ### Success Postconditions
 
-- Platform Operator holds the URL of Elasticsearch and the status of each message of the map: synchronized, pending or a problem
-- Platform Operator holds the latest, minimum, maximum and average ingestion time of each topic that has a message in the index
-- For a periodic run, the system has published the ingestion time of each topic as observability data
+- For a request, Platform Operator holds the status of each collected message: synchronized, pending or a problem
+- For a request, Platform Operator holds the ingestion times of each topic and the estimate of the index capacity
+- For a periodic run, the system has published the ingestion times and the problems as observability data
+- The system has published the capacity estimate as an INFO or an ALERT observation
 - The system has published an observability record with the outcome SUCCESS
 - The index, the topics and the sinks are not changed
 
@@ -102,7 +104,7 @@ The replication to the index needs no maintenance. Pulsar IO copies the topics o
 
 ### BR-001: Strict Mapping
 
-The index refuses a document with an unknown field. A refusal stops the sink, so that no event is dropped in silence (FR-039, FR-040). The system raises an alert (NFR-020).
+The index refuses a document with an unknown field. A refusal stops the sink, so that the sink drops no event in silence (FR-039, FR-040). The sink backlog then increases (BR-016).
 
 ### BR-002: Log Not Stopped
 
@@ -110,54 +112,68 @@ A stopped sink or listener does not stop the event log. The event log accepts an
 
 ### BR-003: Components of the Copy
 
-Pulsar IO copies all topics of the event types, all status topics and the audit topics to Elasticsearch. The system configures a sink for each topic when it creates the topic. It needs no maintenance by an operator (FR-123). The sinks write to the event index, the event delivery index and the two audit indexes only. Each sink uses an index user with write permission on those indexes only (FR-094, NFR-016). The events go to the event index. The event deliveries go to the event delivery index.
+The system configures the copy to Elasticsearch at each start (UC-001 BR-007, UC-001 BR-020):
 
-A regulated topic listener reads each topic of the 'regulated' namespace. It removes the payload from each message and writes the copy to the regulated replication topic. A sink copies the regulated replication topic to the event index. The listener writes to the regulated replication topic only (FR-107).
+- Pulsar IO copies each topic of an event type to the event index.
+- Pulsar IO copies each status topic to the event delivery index.
+- Pulsar IO copies the subscription audit topic to the subscription change index.
+
+An operator does no maintenance.
 
 ### BR-004: Freshness
 
-A sink places an event in the index within 5 seconds at the 95th percentile (NFR-003). The freshness limit of this use case is 5 seconds. It applies to a message that the index does not hold. The system marks such a message as pending within the limit, and as a problem after it. The system does not mark a slow ingestion time as a problem, because NFR-003 allows 5 percent of events to take longer (OQ-237). The system logs each ingestion time instead (BR-009). The system gives the index delay of each topic as a metric (NFR-019).
+A sink places an event in the index within 5 seconds at the 95th percentile (NFR-003). The freshness limit of this use case is 5 seconds. The system applies it to a message that the index does not hold, at each run. It does not mark a slow ingestion time as a problem (OQ-237). The system gives the index delay of each topic as a metric (NFR-019).
 
 ### BR-005: Status Topic Cleanup
 
-The system deletes a message of a status topic only after the sink has confirmed that the index holds the copy of the message (FR-113).
+The system deletes a message of a status topic only after the sink confirms that the index holds its copy (FR-113).
 
 ### BR-006: Index Is Not Read for Event State
 
-The query service does not read the index to determine the state of an event for a query (C-018). C-018 allows the index status of FR-126 to read the index. The index status checks that the copy of an event of the map exists. It does not use the result for a query.
+The query service does not read the index to determine the state of an event (C-018). This use case checks that the copy of a message exists, and measures the size of the index data. It does not use the result for a query.
 
 ### BR-007: No Rebuild of an Index
 
-The system never rebuilds an index from the log. The management of the data in Elasticsearch, such as a backup, is outside the system (OQ-166, OQ-207, OQ-208). The status topics lose a message when the sink confirms its copy (BR-005). After the cleanup, the index is the only record of an event delivery.
+The system never rebuilds an index from the log. The backup of the data in Elasticsearch is outside the system. After the cleanup of a status topic, the index is the only record of an event delivery.
 
 ### BR-008: Map of Last Messages
 
-The system keeps in memory a map of topics. For each topic, the map holds at most the last 2 messages that the system sent to it and that Pulsar acknowledged (OQ-221, OQ-236). The map holds the identity and the publish time of each message. At startup, the system loads the last 2 messages of each topic from the log, so a restart does not empty the map. The system adds a message to the map after Pulsar acknowledges the write. UC-002 does this when it publishes an event (FR-126). Each use case that sends a message to a topic does the same.
+The system keeps in memory a map of topics. For each topic, the map holds the identity and the publish time of at most the last 2 messages. At startup, the system loads these messages from the topic.
+
+UC-002 adds an event to the map after Pulsar acknowledges it. In the MVP, UC-001 publishes no message and adds nothing to the map. The library of the Subscriber also writes messages, and the system does not see these writes. So each run also reads the last 2 messages of each topic and compares them with the map and the index.
 
 ### BR-009: Ingestion Time
 
-The ingestion time of a message is the time from its publish time to the value of the field 'ingested_at' of its index document (OQ-222). Elasticsearch sets the field in a processor of the ingest pipeline of the index. The system logs each ingestion time when it checks it (OQ-237). The system keeps a running minimum, maximum and average of the ingestion times of each topic in memory. The latest ingestion time of a topic is the ingestion time of the newest message of the map of that topic (OQ-236). The report gives the latest, minimum, maximum and average ingestion time of each topic.
+The Ingestion Time of a message is the time from its publish time to the value of 'ingested_at' of its index document. The system logs each Ingestion Time that it calculates. It keeps a running minimum, maximum and average of each topic in memory. The latest Ingestion Time of a topic is that of its newest synchronized message.
 
 ### BR-010: Index Status Changes No Component
 
-The index status reads the map and the index. It does not repair, restart or change a sink, a listener, a topic or an index. It changes only the running minimum, maximum and average of the ingestion times in memory (BR-009).
+The check does not repair, restart or change a sink, a listener, a topic or an index. It changes only the map and the running values of the Ingestion Time in memory.
 
 ### BR-011: Observability
 
-Each execution of this use case publishes an observability record with the timestamp, the duration and the outcome. A request of the Platform Operator and a periodic run each have their own record (OQ-241). The outcome is SUCCESS when the execution ends normally, and FAILED when a method catches an exception (OQ-240). The system publishes the record with Micrometer as spans and metrics (FR-128, C-020, OQ-239).
+Each execution of this use case publishes an observability record with the timestamp, the duration and the outcome. A request of the Platform Operator and a periodic run each have their own record. The outcome is SUCCESS when the execution ends normally. It is FAILED when a method catches an exception. A request has no input, so the outcome INVALID_INPUT does not occur. The system publishes the record with Micrometer as spans and metrics (FR-128, C-020).
 
 ### BR-012: Periodic Run
 
-An asynchronous job of the system runs the calculation of the ingestion time at a period. A global configuration property of the application gives the period (FR-129, OQ-242). The job has no actor and starts the use case as the system (OQ-244). The job publishes the ingestion time of each topic as observability data, and it sends no report.
+An asynchronous job of the system runs the check at a period (FR-129). A global configuration property gives the period. The job has no actor and sends no report.
 
 ### BR-013: Scope of the Check
 
-The check covers all messages that Pulsar IO replicates to Elasticsearch (OQ-238). The messages are:
+The check covers all messages that Pulsar IO copies to Elasticsearch:
 
 - the events
-- the event deliveries from the status topics
-- the audit records of the event type changes
+- the event deliveries of the status topics
 - the audit records of the subscription changes
-- the copies of regulated events
 
-The system asks the index of the topic. This is the event index, the event delivery index or one of the two audit indexes.
+### BR-014: Index Capacity
+
+The system holds a globally configured amount of index data (NFR-008). Each run measures the size of that data. It also measures the size of the records of the last 24 hours, by `ingested_at`. The system estimates the duration until the data exceeds the configured amount. It shows the duration as a number in the unit of its largest magnitude. When the data does not grow, the estimate has no end and the observation is INFO.
+
+### BR-015: Content of the Report
+
+The report gives the URL of Elasticsearch and the list of topics. For each topic, it gives the status of each collected message. It gives the latest, minimum, maximum and average Ingestion Time. It gives each problem and the estimate of the index capacity.
+
+### BR-016: Sink Backlog
+
+External monitoring reports each increase of the backlog of a sink. It raises an alert within 2 minutes when a sink stops or its subscription does not move (NFR-020). The system raises no alert of its own for the backlog.

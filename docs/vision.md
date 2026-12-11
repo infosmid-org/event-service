@@ -4,17 +4,17 @@
 
 An organisation must be able to prove what happened and when it happened. A message system usually keeps an event only until a reader takes it. A team that arrives later cannot find the events of last month that match its criteria.
 
-This product keeps every event in an append-only log on Apache Pulsar. Pulsar maintains the log and its durable subscriptions. A subscriber can attach to the log at any time, including after the events were published. The subscriber gives an age and criteria. The criteria compare equality of the correlation identity or of property values.
+This product keeps every event in an append-only log on Apache Pulsar. Pulsar maintains the log and its durable subscriptions. A subscriber can attach to the log at any time, including after the events were published. The subscriber registers a listener with an age and criteria. The system applies the criteria before the subscriber processes an event.
 
 The system makes one durable subscription for the query of the subscriber. The subscription starts at the age and then continues with the events that arrive. The subscriber therefore reads one stream in the order of the subscription. The subscription keeps the position of the subscriber.
 
-The record and the index have different jobs. Pulsar holds the record and never changes it. Elasticsearch holds indexes for audit and examination. The event index holds a copy of the events. The event delivery index holds a copy of the event deliveries. Pulsar IO replicates both. Two more indexes hold the audit trail of the changes of event types and of subscriptions. The query service never reads the index. The system does not rebuild an index from the log.
+The record and the index have different jobs. Pulsar holds the record and never changes it. Elasticsearch holds indexes for audit and examination. The event index holds a copy of the events. The event delivery index holds a copy of the event deliveries. Pulsar IO replicates both. One more index holds the audit trail of the subscriptions. The query service never reads the index. The system does not rebuild an index from the log.
 
 ## Target users
 
-- Subscriber. An application or an analyst that needs events from the past. It was not present when the events were published. It needs one request and one stream of results.
+- Subscriber. An application or an analyst that needs events from the past. It was not present when the events were published. It registers one listener and receives one stream of events.
 - Event producer. An application that publishes events. It publishes each event one time and does not track the readers.
-- Event owner. The person who registers an event type and gives its topic, retention and batching policy.
+- Event owner. The person who owns an event type. This person declares its topic and retention in the application resource.
 - Platform operator. The person who runs the log. This person needs the record to stay immutable, and needs to see what happened to each event.
 - Auditor. The person who checks the record. This person needs proof that no event changed and that a subscriber received the true events.
 
@@ -22,7 +22,7 @@ The record and the index have different jobs. Pulsar holds the record and never 
 
 - Keep each event for the configured retention period of its topic, without change.
 - Rely on Pulsar to maintain the log, the durable subscriptions and the position of each subscriber.
-- Answer a query that reaches back to the configured maximum age, with one request and one subscription.
+- Answer a query that reaches back to the configured maximum age, with one registration and one subscription.
 - Accept 5,000 events per second at peak.
 - Serve 1,000 live queries at the same time.
 - Give each subscriber a complete result, with no gap between the events from the past and the events that arrive later.
@@ -34,30 +34,39 @@ A global configuration gives each period below. An event type can override a per
 
 - Retention of a topic: the time that the log keeps an event.
 - Maximum age of a query: the longest age that a subscriber can ask for.
-- Stale period of a subscription: the idle time after which the system removes the subscription.
-- Hold time of a producer: the time that the system holds a producer when the log is full, before it gives an error.
-- Retention and message deletion of the regulated namespace: global values for all its topics.
-- Amount of index data: a global value, with a daily check of the estimated growth.
+- Send timeout of a producer: the longest wait for the log to acknowledge an event, also when the log is full (`spring.pulsar.producer.send-timeout`). An event type cannot override it.
+- Amount of index data: a global value, with a periodic check of the estimated growth.
+- Alarm period of the index capacity: the system raises an alert when less time than this remains.
 
 ## Scope
 
 ### In scope
 
 - An append-only event log on Apache Pulsar.
-- An event registry that gives the topic, the retention and the batching policy of each event type.
-- A query with one topic, or with event types that share a topic, an age, and equality criteria.
-- A durable subscription for each query, which Pulsar maintains. The subscription applies the criteria that the broker can apply. The service applies the other criteria when it retrieves a message.
-- A REST interface for a synchronous subscriber, and a client library for an asynchronous subscriber. The library receives the events that the Pulsar client pushes.
+- An event registry that gives the topic and the retention of each event type. The system loads it from an application resource and keeps it in memory.
+- An API that lists the event types. It does not change them.
+- A query with one topic, or with event types that share a topic, an age and criteria.
+- A durable subscription for each query, which Pulsar maintains. The system applies the criteria before the subscriber processes an event.
+- A REST interface for an event producer, and a client library for an asynchronous subscriber. The library receives the events that the Pulsar client pushes.
 - Event delivery status for each event. The service publishes each status to the topic `<topic>-status`. The topic is the topic that the event type gives.
 - An event index and an event delivery index in Elasticsearch, for audit and examination. The system configures a Pulsar IO sink for each topic and each status topic. The sink copies the events and the event deliveries.
-- An audit trail of the changes of event types and of subscriptions. The system sends each record to its own index in Elasticsearch.
-- A regulated topic listener. It removes the payload from each message of the regulated namespace and writes the copy to the regulated replication topic. A sink copies that topic to the event index.
+- An audit trail of the subscriptions. The system sends each record to its own index in Elasticsearch.
+
+### Deferred after the MVP
+
+- A synchronous subscriber, which gets events through the API.
+- Topic migration.
+- The removal of stale subscriptions.
+- A change of an event type at run time, with its versions and its audit trail.
+- A database for the event registry.
+- The verification of producer and subscriber names.
+- Regulated event types, their topics and the 'regulated' namespace.
 
 ### Out of scope
 
 - A query that spans topics. The system rejects it and names the topics.
 - Change or deletion of a published event.
-- Property ranges, full-text criteria and sorting by property value. 
+- Full-text search and sorting by property value. 
 - A user interface. The product is an API, a client library and a set of topics.
 - A delivery topic for each subscriber.
 - A rebuild of an index from the log.
@@ -65,12 +74,12 @@ A global configuration gives each period below. An event type can override a per
 ## Constraints
 
 - Apache Pulsar 5.0 LTS. Elasticsearch holds the audit copy.
-- Pulsar keeps no index of properties. A criterion that the broker cannot apply is applied to each message that the subscription retrieves.
+- Pulsar keeps no index of properties, so the system applies the criteria to the events that it receives.
 - Retention is a property of a topic, not of an event type.
 - A query has one topic. A type that moves to another topic splits one query into two.
 - The index holds a configured amount of data. The system warns when the estimated growth can exceed it.
-- Applications use least privilege. No application has administrative rights on the log. A subscriber has permission on its own subscription only.
-- Event types that hold regulated (personal) data are in topics in a separate regulated namespace. The regulated topic listener removes the payload before the copy to Elasticsearch.
+- Pulsar and Elasticsearch keep their own logins and permissions. The system takes producer and subscriber names as given.
+- Applications use least privilege. No application has administrative rights on the log. A subscriber consumes through its own subscription only. Its library also publishes delivery statuses and audit records.
 
 ## Success measures
 
@@ -78,5 +87,4 @@ A global configuration gives each period below. An event type can override a per
 - A test shows that no event changed after publish and that no event was lost after the broker acknowledged it.
 - The log holds 5,000 events per second and 1,000 live queries, in one hour of load.
 - The index is at most 5 seconds behind the log at the 95th percentile, and delivery takes at most 2 seconds at the 95th percentile.
-- A request with two criteria returns its first events within 1 second at the 95th percentile.
 - The platform operator can answer "what happened to this event for this subscriber" from the event deliveries, without a request to the subscriber.

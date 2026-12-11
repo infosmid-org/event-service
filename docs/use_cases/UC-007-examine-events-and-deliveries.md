@@ -5,29 +5,30 @@
 **Use Case ID:** UC-007  
 **Use Case Name:** Examine Events and Deliveries  
 **Primary Actor:** Auditor  
-**Goal:** Examine an event, the history of its deliveries, and the changes of event types and subscriptions, as evidence of what happened  
+**Secondary Actors:** Elasticsearch  
+**Goal:** Examine an event, the history of its deliveries, and the changes of subscriptions, as evidence of what happened  
 **Trigger:** Auditor queries the index for events, for the deliveries of an event, or for changes  
 **Status:** Draft  
 
-**Requirements:** [FR-015, FR-035, FR-036, FR-037, FR-038, FR-090, FR-124, FR-125, FR-127, FR-128, NFR-003, NFR-008, C-018, C-020](../requirements.md)
+**Requirements:** [FR-015, FR-035, FR-036, FR-037, FR-038, FR-090, FR-125, FR-127, FR-128, FR-129, NFR-003, C-018, C-020](../requirements.md)
 
 Elasticsearch is an external system with its own API and its own user interface. The Auditor uses them to query the indexes. The service has no entry point for this use case (BR-006).
 
 ## Preconditions
 
 - Auditor has a read-only user on the indexes
-- The indexes hold the copies of the events and of the event deliveries (UC-008) and the audit records of the changes of event types and subscriptions (UC-001 BR-016, UC-003 BR-015)
+- The system has configured the copy of the events, the event deliveries and the audit records of subscriptions to the indexes (UC-001 BR-007, UC-001 BR-020, UC-001 BR-022, UC-004 BR-023)
 
 ## Main Success Scenario
 
 1. Auditor queries the index directly for events by event identity, event type, correlation identity, property value or a period of time.
 2. Elasticsearch checks that the user of Auditor has read permission on the index.
 3. Elasticsearch selects the events that match from the index.
-4. Elasticsearch shows the metadata of each event, with its payload when the event type is not regulated (BR-004).
+4. Elasticsearch shows the metadata of each event, with its payload.
 5. Auditor queries the index for the event deliveries of one event.
 6. Elasticsearch shows the event deliveries of the event in the order of their status time. Each one has its status, its subscriber, its subscription, its attempt and its reason.
-7. Auditor queries the event type change index or the subscription change index for the changes of an event type or of a subscription.
-8. Elasticsearch shows the records in the order of their timestamp. Each one has its identity, its timestamp, its change type and the event type or the subscription as JSON.
+7. Auditor queries the subscription change index for the changes of a subscription.
+8. Elasticsearch shows the records in the order of their timestamp. Each one has its identity, its timestamp, its change type and the subscription as JSON.
 
 ## Alternative Flows
 
@@ -54,7 +55,8 @@ Elasticsearch is an external system with its own API and its own user interface.
 
 1. Elasticsearch shows an empty answer.
 2. Auditor asks again after the freshness limit.
-3. Use case ends.
+3. When the event is still missing, Auditor reads the observability data of the periodic job (BR-010).
+4. Use case ends.
 
 ### A4: Event Has No Deliveries
 
@@ -66,7 +68,7 @@ Elasticsearch is an external system with its own API and its own user interface.
 
 ### A5: No Change Record Matches
 
-**Trigger:** The audit index holds no record for the event type or the subscription (step 8)  
+**Trigger:** The subscription change index holds no record for the subscription (step 8)  
 **Flow:**
 
 1. Elasticsearch shows that the audit trail holds no change for it.
@@ -76,7 +78,7 @@ Elasticsearch is an external system with its own API and its own user interface.
 
 ### Success Postconditions
 
-- Auditor has seen the metadata of the matching events, the history of the deliveries of the chosen event, and the changes of the chosen event type or subscription
+- Auditor has seen the metadata of the matching events, the history of the deliveries of the chosen event, and the changes of the chosen subscription
 - The event log, the index and the event deliveries are not changed
 
 ### Failure Postconditions
@@ -99,7 +101,7 @@ The index keeps the payload and does not select on it. A property comparison is 
 
 ### BR-004: Regulated Payload Never in the Index
 
-The index holds no payload for an event of an event type with the indicator 'regulated-payload'. The payload exists only in the event log. The Auditor cannot query it (OQ-203). The index shows the replication status of such an event in the same way as for any other event (UC-008).
+Deferred after the MVP. The MVP has no regulated event type (UC-001 BR-009).
 
 ### BR-005: Read Only
 
@@ -113,14 +115,14 @@ The Auditor sends each query to the configured Elasticsearch with a read-only us
 
 Elasticsearch checks the read permission of the user of Auditor and refuses a query without it. The service does not check it (OQ-201).
 
-### BR-008: Audit Indexes
+### BR-008: Subscription Change Index
 
-The event type change index and the subscription change index hold one record for each change (FR-124, FR-125). Each record has an `id` that is a UUIDv7, a `timestamp` and a `change-type`. Auditor reads them like the other indexes.
+The subscription change index holds one record for each change of a subscription (FR-125, UC-004 BR-023). Each record has an `id` that is a UUIDv7, a `timestamp`, a `change-type` and the property `event-subscription`. Auditor reads it like the other indexes.
 
 ### BR-009: Observability Record
 
-Each execution of a use case gives one observability record with its timestamp, its duration and its outcome (FR-128). The outcome is SUCCESS when the execution ends normally. It is FAILED when a method catches an exception. The system publishes the record with Micrometer and OpenTelemetry (C-020). Elasticsearch runs the queries of this use case, so the service publishes no record for them (OQ-246). The index status of UC-008 reports the ingestion time of the index (FR-127).
+Elasticsearch runs the queries of this use case, so the system publishes no record for a query of the Auditor. An asynchronous job calculates the ingestion time of the index and publishes the observability record (FR-129, UC-008 BR-012). The record holds the timestamp, the duration and the outcome (FR-128).
 
 ### BR-010: Freshness Limit
 
-An event is in the index within 5 seconds at the 95th percentile (NFR-003). Before that time, an empty answer is not a problem of the index. The ingestion time is the time from the publish time to the field `ingested_at` (FR-127).
+An event is in the index within 5 seconds at the 95th percentile (NFR-003). Before that time, an empty answer is not a problem of the index. The ingestion time is the time from the publish time to the field `ingested_at` (FR-127). The periodic job publishes the ingestion times and each missing message that it checks as observability data (UC-008 A5).

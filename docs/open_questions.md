@@ -2475,148 +2475,160 @@ UC-008 has the Platform Operator as the only actor and a request for the index s
 **Element:** NFR-008  
 **Raised by:** /requirements, 2026-12-09  
 **Blocking:** No  
-**Status:** Answered  
+**Status:** Resolved  
 **Assumed:** (a) the time until the estimated growth exceeds the configured amount of index data.  
 
 The answer to OQ-231 says that the system calculates the value as a duration and shows it as a number in the unit of its largest magnitude. The answer does not say what the duration is. Readings: (a) the time until the estimated growth exceeds the configured amount; (b) the time over which the growth was measured, with the growth in a separate value.
 
 **Answer:** The async job that calculates the ingestion period will also check the daily additions for record sizes. This will be used to project how long it will take to fill the logs based on the size detected. A globally configured property will determine that alarm period. At which point an ALERT observation will be published instead of an INFO observation.  
 **Answered by:** Corneil du Plessis, 2026-12-09  
+**Resolved in:** NFR-008  
 
 ## OQ-246: Who publishes the observability record for UC-007?
 
 **Element:** UC-007 BR-009  
 **Raised by:** /use-case-spec, 2026-12-09  
 **Blocking:** No  
-**Status:** Answered  
+**Status:** Resolved  
 **Assumed:** (a) the service publishes no record for UC-007, because Elasticsearch runs the queries.  
 
 FR-128 says that each use case publishes an observability record. The Auditor queries Elasticsearch directly, and the service sees no execution of UC-007. Readings: (a) no record for UC-007, and the index status of UC-008 gives the ingestion time; (b) Elasticsearch gives the record with its own monitoring; (c) a client of the Auditor publishes the record.
 
 **Answer:** An async task will run to calculate the value and publish the record.  
 **Answered by:** Corneil du Plessis, 2026-12-09  
+**Resolved in:** UC-007 BR-009  
 
 ## OQ-247: Does the daily check of NFR-008 still apply after the answer to OQ-228?
 
 **Element:** UC-006 BR-008  
 **Raised by:** /use-case-spec, 2026-12-09  
 **Blocking:** No  
-**Status:** Answered  
+**Status:** Resolved  
 **Assumed:** (a) the request of the Platform Operator causes the query to Elasticsearch, and the daily check is not part of UC-006.  
 
 The answer to OQ-228 says that step 10 is a request to show the current information, and that the endpoint queries Elasticsearch to update the latest ingestion time. NFR-008 says the system makes the check once each day after the removal of stale subscriptions. C-018 allows the index status of FR-126 to read the index, and names no other read. Readings: (a) the request replaces the daily check; (b) both exist, and a daily job also queries Elasticsearch; (c) C-018 and NFR-008 change to allow the read for the capacity check.
 
 **Answer:** The term daily check should be replaced with period check according to global configuration property.  
 **Answered by:** Corneil du Plessis, 2026-12-09  
+**Resolved in:** UC-008 BR-012, UC-008 BR-014, NFR-008  
 
 ## OQ-248: Which outcome does an execution give when an alternative flow rejects the request?
 
 **Element:** FR-128  
 **Raised by:** Corneil du Plessis, 2026-12-09  
 **Blocking:** No  
-**Status:** Answered  
+**Status:** Resolved  
 
 FR-128 and OQ-240 give SUCCESS in the normal path and FAILED when a method catches an exception. UC-002 BR-015 gives FAILED for a rejected execution. UC-001 BR-018, UC-003 BR-017, UC-005 BR-011, UC-006 BR-010, UC-007 BR-009 and UC-008 BR-011 give FAILED only for a caught exception. A rejection such as an unknown event type or a refused permission is not an exception. UC-008 A1 and A3 set FAILED without an exception. UC-002 A6 ends in an alternative flow and still delivers the event. Readings: (a) a rejection gives FAILED; (b) a rejection gives a third value REJECTED; (c) a rejection gives SUCCESS, because the system did its job.
 
 **Answer:** The validation errors on the API that rejects input because of missing or invalid input is not recorded by observability as FAILED. It should record INVALID_INPUT.  
 **Answered by:** Corneil du Plessis, 2026-12-09  
+**Resolved in:** FR-128  
 
 ## OQ-249: Which use cases add a message to the map of last messages?
 
 **Element:** UC-008 BR-008  
 **Raised by:** Corneil du Plessis, 2026-12-09  
 **Blocking:** No  
-**Status:** Answered  
+**Status:** Resolved  
 
 UC-008 BR-008 says each use case that sends a message to a topic adds it to the map. Only UC-002 has the step. UC-001 (step 8, A4 step 3, A12 step 6), UC-003, UC-004, UC-005 (step 7) and UC-006 send status events, event deliveries or audit records and have no such step. Readings: (a) each such use case gets the step; (b) one shared rule states it and the use cases only link it; (c) the map holds events only, and UC-008 BR-013 changes.
 
 **Answer:** UC-001 adds a message to the list when it has been acknowledged by Pulsar.  
 **Answered by:** Corneil du Plessis, 2026-12-09  
+**Resolved in:** UC-008 BR-008  
 
 ## OQ-250: How do messages that the Subscriber library writes reach the map?
 
-**Element:** UC-008 step 3  
+**Element:** UC-008 step 2  
 **Raised by:** Corneil du Plessis, 2026-12-09  
 **Blocking:** No  
-**Status:** Answered  
+**Status:** Resolved  
 
 The library of UC-004 runs in the service of the Subscriber and writes event deliveries to the status topic from another process. The map is in memory in the service. Readings: (a) the map holds only what the service sends, and event deliveries are outside the check; (b) the library reports its deliveries to the service; (c) the check reads the last messages of the status topic from Pulsar and not from the map.
 
 **Answer:** The message library messages will be detected when the async task find recent messages from topic and compares to information from map and a Elasticsearch query.  
 **Answered by:** Corneil du Plessis, 2026-12-09  
+**Resolved in:** UC-008 step 2, UC-008 BR-008  
 
 ## OQ-251: Does an event type override the acknowledgement timeout?
 
 **Element:** UC-001 BR-012  
 **Raised by:** Corneil du Plessis, 2026-12-09  
 **Blocking:** No  
-**Status:** Answered  
+**Status:** Resolved  
 
 UC-002 BR-014 says that an event type can override the acknowledgement timeout. UC-001 step 1 and BR-012 list the overrides retry, response size, stale period, retention and age, and leave out the timeout. Readings: (a) the timeout is an override and UC-001 adds it; (b) the timeout is a global value only and UC-002 BR-014 changes.
 
 **Answer:** Yes the acknowledgement timeout can be overridden by event-type  
 **Answered by:** Corneil du Plessis, 2026-12-09  
+**Resolved in:** UC-001 BR-012  
 
 ## OQ-252: Do FR-114, FR-117 and C-019 belong on the Requirements line of UC-001?
 
 **Element:** UC-001  
 **Raised by:** Corneil du Plessis, 2026-12-09  
 **Blocking:** No  
-**Status:** Answered  
+**Status:** Resolved  
 
 UC-001 applies the stale period override (step 1, BR-012) and the global maximum age (BR-002). Its Requirements line does not link FR-114, FR-117 or C-019. Readings: (a) UC-001 links them; (b) UC-006 owns the stale period and UC-001 states only the override fields, so the links stay as they are.
 
 **Answer:** FR-114, FR-117 and C-019 all belong in UC-001 because it is responsible for using the event-registry to create the topics with the correct configuration  
 **Answered by:** Corneil du Plessis, 2026-12-09  
+**Resolved in:** UC-001 BR-002  
 
 ## OQ-253: Which check comes first, the owner check or the check that the field producer exists?
 
 **Element:** UC-002 step 2  
 **Raised by:** Corneil du Plessis, 2026-12-09  
 **Blocking:** No  
-**Status:** Answered  
+**Status:** Resolved  
 
 Step 2 compares the field producer with the owner of the event type. Step 3 checks that the producer exists. With no producer, A2 or A9 could apply. Readings: (a) the existence check comes first, and A2 applies; (b) the owner check comes first, and a missing producer is a mismatch under A9; (c) the two checks are one step.
 
 **Answer:** The check that producer is the same as event-type owner is all the is required at this point.  
 When they don't match it is an error reported immediately  
 **Answered by:** Corneil du Plessis, 2026-12-09  
+**Resolved in:** UC-002 step 2, UC-002 A9  
 
 ## OQ-254: What ties the field producer to the authenticated Event Producer?
 
 **Element:** UC-002 BR-012  
 **Raised by:** Corneil du Plessis, 2026-12-09  
 **Blocking:** No  
-**Status:** Answered  
+**Status:** Resolved  
 
 OQ-224 says that the owner check compares the field producer of the event with the owner of the event type. The Event Producer sets that field. Nothing says that the field names the authenticated connection, so a producer could name another owner. Readings: (a) the system also compares the field with the authenticated identity; (b) the check uses the authenticated identity and the field only records it; (c) the field is trusted, and Pulsar permission (FR-091) is the protection.
 
 **Answer:** We will not authenticate the producer at this point. A request parameter will identify the producer.  
 **Answered by:** Corneil du Plessis, 2026-12-09  
+**Resolved in:** UC-002 BR-012, UC-002 BR-016  
 
 ## OQ-255: Does the name of A8 match its trigger?
 
 **Element:** UC-002 A8  
 **Raised by:** Corneil du Plessis, 2026-12-09  
 **Blocking:** No  
-**Status:** Answered  
+**Status:** Withdrawn  
 
 The name of A8 is Event Producer Is Not Permitted. Its trigger is only that the Event Producer is not authenticated. A9 handles the permission. Readings: (a) rename A8 to Event Producer Is Not Authenticated; (b) A8 covers both cases and the trigger changes.
 
 **Answer:** This is deferred for now  
 **Answered by:** Corneil du Plessis, 2026-12-09  
+**Withdrawn:** UC-002 no longer has A8, because FR-096 (authentication) is deferred.  
 
 ## OQ-256: Does a retired event type accept events?
 
 **Element:** UC-002 A1  
 **Raised by:** Corneil du Plessis, 2026-12-09  
 **Blocking:** No  
-**Status:** Answered  
+**Status:** Resolved  
 
 A1 covers an event type with no valid registry entry. UC-001 A10 and the DISABLE audit record show that retired event types exist. The specification does not say whether a retired event type has a valid entry for publishing. Readings: (a) a retired event type rejects events, and A1 says so; (b) a retired event type still accepts events for the retention period; (c) the answer depends on the valid period of its last version.
 
 **Answer:** No  
 **Answered by:** Corneil du Plessis, 2026-12-09  
+**Resolved in:** UC-002 A1, UC-002 BR-011  
 
 ## OQ-257: Does A6 send the audit record when it creates a new subscription?
 
@@ -2659,57 +2671,65 @@ The Requirements line links FR-099 (who may query which topic). No step checks t
 **Element:** UC-004 A6  
 **Raised by:** Corneil du Plessis, 2026-12-09  
 **Blocking:** No  
-**Status:** Answered  
+**Status:** Resolved  
 
 The trigger of A6 says that the query service restarts. UC-004 is a library in the service of the Subscriber, and BR-013 says that the push is not a duty of the query service. Readings: (a) the restart of the service of the Subscriber that holds the library; (b) the restart of the registered function only; (c) the restart of the query service, and the text is right.
 
-**Answer:** The library is using Pulsar only and will attempt to retry connection to Pulsar with progressive backoff and retry failure. The message-bus-max-retries is a configuration property providing for the number of retries allowed. The property will apply to all pulsar options that retries  
+**Answer:** The library is using Pulsar only and will attempt to retry connection to Pulsar with progressive backoff and retry failure. The message-bus-max-retries is a configuration property providing for the number of retries allowed. The property will apply to all pulsar options that retries. When all retries fail, the library keeps retrying at the longest delay.  
 **Answered by:** Corneil du Plessis, 2026-12-09  
+**Resolved in:** UC-004 A6, UC-004 BR-016  
 
 ## OQ-261: Which value is the acknowledgement timeout of the registered function?
 
 **Element:** UC-004 A3  
 **Raised by:** Corneil du Plessis, 2026-12-09  
 **Blocking:** No  
-**Status:** Answered  
+**Status:** Resolved  
 
 A3 uses the acknowledgement timeout and gives no value or owner. UC-002 BR-014 defines a timeout for the write to the log only. The time for a registered function that does not confirm has no rule in UC-004. Readings: (a) the same global property and event type override as in UC-002 BR-014; (b) a separate property of the library; (c) a value that the Subscriber sets when it registers the function.
 
-**Answer:** the diifference between the publish time the indexed_at  
-**Answered by:** Corneil du Plessis, 2026-12-09  
+**Answer:** A global configuration property gives the acknowledgement timeout, and an event type can override it.  
+**Answered by:** Corneil du Plessis, 2026-12-11  
+**Resolved in:** UC-004 A3, UC-004 BR-015  
 
 ## OQ-262: What is the order of the branches in A3?
 
 **Element:** UC-004 A3  
 **Raised by:** Corneil du Plessis, 2026-12-09  
 **Blocking:** No  
-**Status:** Open  
+**Status:** Resolved  
 
 A3 says that the use case continues at step 9, and steps 4 and 5 follow. The retry limit, the status DEAD_LETTERED and the return to step 4 stand after the step that ends the flow. Readings: (a) A3 is rewritten as one ordered list of steps; (b) A3 is split into a flow for a retry and a flow for the dead-letter queue.
+
+**Answer:** retry failures dead-letters the event and continues processing as normal  
+**Answered by:** Corneil du Plessis, 2026-12-11  
+**Resolved in:** UC-004 A3  
 
 ## OQ-263: What is one execution of UC-004 for the observability record?
 
 **Element:** UC-004 BR-017  
 **Raised by:** Corneil du Plessis, 2026-12-09  
 **Blocking:** No  
-**Status:** Answered  
+**Status:** Resolved  
 
 Steps 4 to 9 loop for as long as the listener is registered. OQ-241 gives one record for each execution of a use case. Readings: (a) the registration of the listener is one execution; (b) one batch of events is one execution; (c) one call of the registered function is one execution.
 
 **Answer:** The registration of listener is an observability record, the processing of event(s) and the outcome of invoking the listener handler function are separate observability events.  
 **Answered by:** Corneil du Plessis, 2026-12-09  
+**Resolved in:** UC-004 BR-017  
 
 ## OQ-264: Do BR-008 and BR-015 of UC-004 state the same retry rule twice?
 
 **Element:** UC-004 BR-008  
 **Raised by:** Corneil du Plessis, 2026-12-09  
 **Blocking:** No  
-**Status:** Answered  
+**Status:** Resolved  
 
 Both rules say that a failure or a timeout is retried until the global retry limit and then goes to the dead-letter queue. An event type can override the limit. A change would need two edits. Readings: (a) BR-015 links BR-008 and holds no copy; (b) the two rules differ on purpose, and each states its own case.
 
 **Answer:** BR-008 and BR-015 refers to same globally configured retry value that can be overridden by the event-type.  
 **Answered by:** Corneil du Plessis, 2026-12-09  
+**Resolved in:** UC-004 BR-008, UC-004 BR-015  
 
 ## OQ-265: Does UC-005 need a flow for an operator without permission?
 
@@ -2776,60 +2796,572 @@ Step 12 reports the latest ingestion time from an Elasticsearch query. UC-008 BR
 **Element:** UC-007  
 **Raised by:** Corneil du Plessis, 2026-12-09  
 **Blocking:** No  
-**Status:** Answered  
+**Status:** Resolved  
 
 The Requirements line links NFR-008 (index capacity). No step, flow or rule of UC-007 uses the capacity. UC-006 realizes NFR-008. The link also carries OQ-245 onto UC-007. Readings: (a) remove the link from UC-007; (b) keep it, and add a rule that shows what UC-007 does with the capacity.
 
 **Answer:** Capacity is checked by UC-008  
 **Answered by:** Corneil du Plessis, 2026-12-09  
+**Resolved in:** UC-007, UC-008 BR-014  
 
 ## OQ-271: What does the Auditor see when the event is still missing after 5 seconds?
 
 **Element:** UC-007 A3  
 **Raised by:** Corneil du Plessis, 2026-12-09  
 **Blocking:** No  
-**Status:** Answered  
+**Status:** Resolved  
 **Assumed:** The author will see an observability metricl/span after asyn-task executed  
 
 NFR-003 gives 5 seconds at the 95th percentile. A3 treats an empty answer within 5 seconds as a request to ask again. It does not say what happens when the event is still missing after the second request, or for the 5 percent of events that arrive later. Readings: (a) the system reports that the event is not in the index and that a delay is possible; (b) the system reports the event as a problem, as UC-008 A4 does; (c) the Auditor asks again, and the use case says nothing more.
 
 **Answer:** Confirmed  
 **Answered by:** Corneil du Plessis, 2026-12-09  
+**Resolved in:** UC-007 A3, UC-007 BR-010  
 
 ## OQ-272: Does A4 mark a missing message as a problem after 5 seconds?
 
 **Element:** UC-008 A4  
 **Raised by:** Corneil du Plessis, 2026-12-09  
 **Blocking:** No  
-**Status:** Answered  
+**Status:** Resolved  
 **Assumed:** It is reported when the calculation runs, either periodically or ad-hoc when the endpoint is queried  
 
 BR-004 does not mark a slow ingestion time as a problem, because about 5 percent of events take longer than 5 seconds (OQ-237). A4 marks a message that the index does not hold as a problem after 5 seconds. About 5 percent of normal messages could then show as problems. Readings: (a) the limit for a missing message is longer than 5 seconds, for example 30 seconds; (b) A4 stays, and the 5 percent are accepted; (c) a missing message is a problem only when it is still missing after two periods of the job.
 
 **Answer:** Confirmed  
 **Answered by:** Corneil du Plessis, 2026-12-09  
+**Resolved in:** UC-008 A4, UC-008 BR-004  
 
 ## OQ-273: Do the replication rules BR-001, BR-002, BR-003, BR-005 and BR-007 belong in UC-008?
 
 **Element:** UC-008  
 **Raised by:** Corneil du Plessis, 2026-12-09  
 **Blocking:** No  
-**Status:** Answered  
+**Status:** Resolved  
 **Assumed:** Some of the rules can be copied as needed  
 
 These rules describe how replication works. No step of UC-008 checks or enforces them. A test of UC-008 cannot reach them. UC-001 BR-007 configures the sinks. Readings: (a) the rules move to UC-001 or to the architecture decisions; (b) they stay as background, and a note says that no step checks them; (c) UC-008 gets steps that check them.
 
 **Answer:** Confirmed  
-**Answered by:** Corneil du Plessis, 2026-12-09  
+**Answered by:** Corneil du Plessis, 2026-12-09; Corneil du Plessis, 2026-12-11 (replication is configured at startup)  
+**Resolved in:** UC-008 BR-003, UC-001 BR-007  
 
 ## OQ-274: Which Layers line fits UC-008?
 
 **Element:** UC-008  
 **Raised by:** Corneil du Plessis, 2026-12-09  
 **Blocking:** No  
-**Status:** Answered  
+**Status:** Resolved  
 
 The Layers line says API. The periodic run (A5) has no API call. It is a job in the service layer. /use-case-implement would build no entry for the job. Readings: (a) API and Service; (b) API only, and the job belongs to another use case; (c) Service only, and the status call is a report.
 
 **Answer:** UC-008 has API endpoint and service layer functionality and shares the map of topics and messages and ingestion periods etc. with UC-001  
 **Answered by:** Corneil du Plessis, 2026-12-09  
+**Resolved in:** UC-008, UC-008 BR-008, UC-008 BR-012  
+
+## OQ-275: Does the application resource hold more than the current version of an event type?
+
+**Element:** FR-025  
+**Raised by:** /requirements, 2026-12-11  
+**Blocking:** No  
+**Status:** Resolved  
+**Assumed:** The resource holds one current entry for each event type. Version history is deferred.  
+
+The MVP has no run-time change of an event type. An event still carries a version (FR-012).
+Readings: (a) one current entry; (b) all versions with their valid periods.
+
+**Answer:** The version is assigned 1 by default and version history is deferred  
+**Answered by:** Corneil du Plessis, 2026-12-11  
+**Resolved in:** FR-029  
+
+## OQ-276: Does the MVP record changes of the application resource?
+
+**Element:** FR-124  
+**Raised by:** /requirements, 2026-12-11  
+**Blocking:** No  
+**Status:** Resolved  
+**Assumed:** No. The audit trail, the file log and the registry status events are deferred (FR-032, FR-118, FR-124).  
+
+A new release can change the resource. The system keeps no state to compare with.
+Readings: (a) record nothing; (b) send an audit record at start for each changed entry.
+
+**Answer:** Confirmed  
+**Answered by:** Corneil du Plessis, 2026-12-11  
+**Resolved in:** FR-032, FR-118, FR-124  
+
+## OQ-277: Which subscription audit change types does the MVP use?
+
+**Element:** FR-125  
+**Raised by:** /requirements, 2026-12-11  
+**Blocking:** No  
+**Status:** Resolved  
+**Assumed:** CREATE only. DELETE, RE-ESTABLISH and TIMEOUT are deferred.  
+
+UC-004 has no flow that deletes a subscription. Without a removal, subscriptions stay in the cluster.
+Readings: (a) CREATE only; (b) also DELETE by the Platform Operator.
+
+**Answer:** RE-ESTABLISH will be the cases when an application using async listener starts and the subscription already exists.  
+**Answered by:** Corneil du Plessis, 2026-12-11  
+**Resolved in:** FR-125  
+
+## OQ-278: Does the MVP run a query service for an asynchronous subscriber?
+
+**Element:** NFR-006  
+**Raised by:** /requirements, 2026-12-11  
+**Blocking:** No  
+**Status:** Resolved  
+**Assumed:** Yes. NFR-006, NFR-010 and NFR-012 stay as they are.  
+
+The synchronous subscriber is deferred. The three rows speak of the query service.
+Readings: (a) the query service stays; (b) the library does all query work, so the rows name the library or are deferred.
+
+**Answer:** the queries are still applied.  
+**Answered by:** Corneil du Plessis, 2026-12-11  
+**Resolved in:** Glossary: Query Service  
+
+## OQ-279: Does NFR-005 still hold when the system checks all criteria except the age on each message?
+
+**Element:** NFR-005  
+**Raised by:** /use-case-spec, 2026-12-11  
+**Blocking:** No  
+**Status:** Resolved  
+
+NFR-005 permits at most 10 retrieved messages for each returned event. UC-004 BR-006 applies only the age to the subscription. A selective query on a busy topic can retrieve far more messages.
+Readings: (a) NFR-005 is deferred or rejected; (b) NFR-005 limits the read to the age window only; (c) the subscription must apply more criteria.
+
+**Answer:** The read is limited to the age window only. The limit of 10 times is removed.  
+**Answered by:** Corneil du Plessis, 2026-12-11  
+**Resolved in:** NFR-005  
+
+## OQ-280: Which age applies when a registration gives none?
+
+**Element:** UC-004 BR-018  
+**Raised by:** /use-case-spec, 2026-12-11  
+**Blocking:** No  
+**Status:** Resolved  
+**Assumed:** Zero. The listener receives only the events that follow the registration.  
+
+FR-046 says that an age of zero gives only the events that follow the query.
+Readings: (a) zero; (b) the permitted age of the event type; (c) the registration is not valid.
+
+**Answer:** Confirmed  
+**Answered by:** Corneil du Plessis, 2026-12-11  
+**Resolved in:** UC-004 BR-018  
+
+## OQ-281: Which permissions does the library need when it uses Pulsar only?
+
+**Element:** FR-093  
+**Raised by:** /use-case-spec, 2026-12-11  
+**Blocking:** Yes  
+**Status:** Resolved  
+
+FR-093 gives a Subscriber permission on its own durable subscription only. The library of UC-004 creates that subscription. It also writes event deliveries to the status topic and an audit record to the audit topic.
+Readings: (a) the Subscriber also gets produce permission on the status topic and the audit topic; (b) the query service does these writes for the library.
+
+**Answer:** The library writes. The Subscriber also gets produce permission on the status topic and the subscription audit topic.  
+**Answered by:** Corneil du Plessis, 2026-12-11  
+**Resolved in:** FR-093  
+
+## OQ-282: How does the library get the event registry to determine the topic?
+
+**Element:** UC-004 step 3  
+**Raised by:** /use-case-spec, 2026-12-11  
+**Blocking:** Yes  
+**Status:** Resolved  
+
+The system loads the registry from an application resource and keeps it in memory. The library runs in the application of the Subscriber.
+Readings: (a) the library reads the list of event types from the API (FR-119); (b) the library loads its own copy of the application resource.
+
+**Answer:** The library loads its own copy of the application resource.  
+**Answered by:** Corneil du Plessis, 2026-12-11  
+**Resolved in:** UC-004 step 3, UC-004 BR-025  
+
+## OQ-283: How do the permission rules apply when the MVP authenticates no client?
+
+**Element:** FR-096  
+**Raised by:** /requirements, 2026-12-11  
+**Blocking:** No  
+**Status:** Resolved  
+
+FR-096 is Deferred. Without an authenticated identity, the system cannot enforce FR-091, FR-093, FR-095 or FR-099.
+Readings: (a) the permission rules are also deferred; (b) Pulsar and Elasticsearch keep their own authentication, and only the API accepts anonymous clients.
+
+**Answer:** the api will accept the producer name for the publish event and async subscriber will accept the subscriber name as provided. Pulsar and Elasticsearch keep their own logins and permissions.  
+**Answered by:** Corneil du Plessis, 2026-12-11  
+**Resolved in:** FR-091, FR-096, FR-099  
+
+## OQ-284: Which outcome does a publish give when the producer name or the event size is wrong?
+
+**Element:** UC-002 BR-015  
+**Raised by:** /use-case-spec, 2026-12-11  
+**Blocking:** No  
+**Status:** Resolved  
+**Assumed:** INVALID_INPUT for a producer that is not the owner (A9) and for an event that is too large (A5).  
+
+FR-128 gives INVALID_INPUT for input that is missing or not valid. A9 is also a permission check, and the event log reports A5.
+Readings: (a) INVALID_INPUT for both; (b) FAILED for both.
+
+**Answer:** invalid produce will produce permission error and endpoint will return status code 403  
+**Answered by:** Corneil du Plessis, 2026-12-11  
+**Resolved in:** UC-002 A9, UC-002 BR-012  
+
+## OQ-285: Does the event body also name the producer?
+
+**Element:** UC-002 step 1  
+**Raised by:** /use-case-spec, 2026-12-11  
+**Blocking:** No  
+**Status:** Resolved  
+**Assumed:** No. The request parameter gives the name, and the system records it in the field `producer`.  
+
+The answer to OQ-254 says that a request parameter identifies the producer. The event also has the field `producer`.
+Readings: (a) the parameter only; (b) both, and the system rejects a difference.
+
+**Answer:** (b)  
+**Answered by:** Corneil du Plessis, 2026-12-11  
+**Resolved in:** UC-002 step 1, UC-002 A9, UC-002 BR-016  
+
+## OQ-287: What happens when the registry copy of the library differs from the copy of the service?
+
+**Element:** UC-004 BR-025  
+**Raised by:** /use-case-spec, 2026-12-11  
+**Blocking:** No  
+**Status:** Resolved  
+**Assumed:** The library and the service use the application resource of the same release.  
+
+The library and the service each load their own copy. An older copy of the library can give another topic or another limit.
+Readings: (a) the same release is a deployment rule; (b) the library compares its copy with the list of the API at start; (c) the library uses its copy and ignores a difference.
+
+**Answer:** Confirmed  
+**Answered by:** Corneil du Plessis, 2026-12-11  
+**Resolved in:** UC-004 BR-025  
+
+## OQ-290: How does the system measure the records added each day?
+
+**Element:** UC-008 BR-014  
+**Raised by:** /use-case-spec, 2026-12-11  
+**Blocking:** No  
+**Status:** Resolved  
+**Resolved in:** UC-008 BR-014  
+**Assumed:** Elasticsearch gives the size of the data and the records of the last 24 hours by `ingested_at`. No growth gives an INFO observation.  
+
+NFR-008 asks for the size of the records added each day and does not say how to measure it.
+Readings: (a) the records of the last 24 hours; (b) the difference of the total size between two runs; (c) an average over several days.
+
+**Answer:** Confirmed  
+**Answered by:** Corneil du Plessis, 2026-12-11  
+
+## OQ-291: Does the index status report show the capacity estimate?
+
+**Element:** UC-008 BR-015  
+**Raised by:** /use-case-spec, 2026-12-11  
+**Blocking:** No  
+**Status:** Resolved  
+**Resolved in:** UC-008 BR-015, UC-008 step 7  
+**Assumed:** Yes. The report gives the estimate, and each run also publishes it as an observation.  
+
+NFR-008 names an observation only. UC-006, which showed the estimate to the Platform Operator, is mostly deferred.
+Readings: (a) report and observation; (b) observation only.
+
+**Answer:** Confirmed  
+**Answered by:** Corneil du Plessis, 2026-12-11  
+
+## OQ-292: Does the index status check a permission in the MVP?
+
+**Element:** UC-008 step 1  
+**Raised by:** /use-case-spec, 2026-12-11  
+**Blocking:** No  
+**Status:** Resolved  
+**Resolved in:** UC-008 step 1  
+**Assumed:** No. FR-096 is deferred, so the flow for an operator without permission is removed.  
+
+The earlier text refused a Platform Operator without permission. Without authentication, the system has no identity to check (OQ-283).
+Readings: (a) no check in the MVP; (b) the endpoint keeps its own protection.
+
+**Answer:** Confirmed  
+**Answered by:** Corneil du Plessis, 2026-12-11  
+
+## OQ-293: Who creates the audit topic of the subscriptions and its sink?
+
+**Element:** UC-001 step 8  
+**Raised by:** /use-case-spec, 2026-12-11  
+**Blocking:** No  
+**Status:** Resolved  
+**Assumed:** The service creates them at start.  
+
+FR-123 requires a sink for each audit topic, and no use case created the topic. The library of the Subscriber publishes to it.
+Readings: (a) the service at start; (b) the deployment, outside the system.
+
+**Answer:** Confirmed  
+**Answered by:** Corneil du Plessis, 2026-12-11  
+**Resolved in:** UC-001 step 8, UC-001 BR-020  
+
+## OQ-294: What happens when a new release changes the topic or the indicator of an event type?
+
+**Element:** UC-001 step 5  
+**Raised by:** /use-case-spec, 2026-12-11  
+**Blocking:** No  
+**Status:** Resolved  
+**Assumed:** The system does not detect the change. It uses the new topic, and the old topic keeps its events.  
+
+Topic migration is deferred, and the system keeps no state of the earlier release.
+Readings: (a) a deployment rule forbids the change; (b) the system compares with the cluster and does not start.
+
+**Answer:** Confirmed  
+**Answered by:** Corneil du Plessis, 2026-12-11  
+**Resolved in:** UC-001 BR-021  
+
+## OQ-295: Which error does a difference between the two producer names give?
+
+**Element:** UC-002 BR-016  
+**Raised by:** /use-case-spec, 2026-12-11  
+**Blocking:** No  
+**Status:** Resolved  
+**Assumed:** The same permission error as for a producer that is not the owner (A9).  
+
+The answer to OQ-285 says that the system rejects a difference, and gives no error.
+Readings: (a) a permission error with the status code 403; (b) an error for input that is not valid.
+
+**Answer:** The difference between names is invalid input  
+**Answered by:** Corneil du Plessis, 2026-12-11  
+**Resolved in:** UC-002 A10, UC-002 BR-016, UC-002 BR-015  
+
+## OQ-296: Which observability outcome do a permission error and a too large event give?
+
+**Element:** UC-002 BR-015  
+**Raised by:** /use-case-spec, 2026-12-11  
+**Blocking:** No  
+**Status:** Resolved  
+**Assumed:** INVALID_INPUT for the permission error (A9) and for the too large event (A5).  
+
+The answer to OQ-284 gives the status code 403 and no outcome. FR-128 has SUCCESS, FAILED and INVALID_INPUT only.
+Readings: (a) INVALID_INPUT for both; (b) FAILED for both; (c) a new outcome for a permission error, which changes FR-128.
+
+**Answer:** Confirmed  
+**Answered by:** Corneil du Plessis, 2026-12-11  
+**Resolved in:** UC-002 BR-015  
+
+## OQ-301: What happens when two applications register the same subscriber name and the same criteria?
+
+**Element:** UC-004 BR-003  
+**Raised by:** /use-case-spec, 2026-12-11  
+**Blocking:** No  
+**Status:** Resolved  
+**Assumed:** The system makes no check. Both applications use the one subscription of that name.  
+
+The system accepts the subscriber name as given (OQ-283). Two applications can then share one subscription, by intent or by mistake.
+Readings: (a) the instances of one application share the events; (b) only one listener can attach, and the system rejects the second; (c) each listener receives all events.
+
+**Answer:** Confirmed  
+**Answered by:** Corneil du Plessis, 2026-12-11  
+**Resolved in:** UC-004 BR-003, UC-004 BR-010  
+
+## OQ-302: Which error does a request without the producer parameter give?
+
+**Element:** UC-002 A2  
+**Raised by:** /use-case-spec, 2026-12-11  
+**Blocking:** No  
+**Status:** Resolved  
+**Assumed:** Input that is missing, with the outcome INVALID_INPUT and no permission error (A2).  
+
+The answer to OQ-295 says that a difference between the two names is invalid input. It does not name a missing parameter.
+Readings: (a) input that is missing (A2); (b) a permission error with the status code 403 (A9).
+
+**Answer:** If the producer name is not one if the owner names of event-type then we respond with permission error and endpoint return status 403 and report to observability.  
+if the producer name is different from owner name we report invalid input  
+**Answered by:** Corneil du Plessis, 2026-12-11; Corneil du Plessis, 2026-12-11 (one owner for each event type; the publish request must specify a producer)  
+**Resolved in:** UC-002 A2, UC-002 A9, UC-002 A10, UC-002 BR-016  
+
+## OQ-303: What is the name of a dead-letter topic?
+
+**Element:** UC-001 BR-007  
+**Raised by:** /use-case-spec, 2026-12-11  
+**Blocking:** No  
+**Status:** Resolved  
+**Assumed:** The name of the topic followed by `-dlq`, one for each topic.  
+
+The service creates the dead-letter topics. No specification gave a name.
+
+**Answer:** Confirmed  
+**Answered by:** Corneil du Plessis, 2026-12-11  
+**Resolved in:** UC-001 BR-007  
+
+## OQ-304: Which permitted age applies to a query with several event types?
+
+**Element:** UC-004 BR-021  
+**Raised by:** /use-case-spec, 2026-12-11  
+**Blocking:** No  
+**Status:** Resolved  
+**Assumed:** The smallest permitted age of those event types.  
+
+Each event type can lower the permitted age.
+
+**Answer:** The largest age is applied to the subscription  
+**Answered by:** Corneil du Plessis, 2026-12-11  
+**Resolved in:** UC-004 BR-021  
+
+## OQ-305: Which acknowledgement timeout applies to a batch with several event types?
+
+**Element:** UC-004 BR-015  
+**Raised by:** /use-case-spec, 2026-12-11  
+**Blocking:** No  
+**Status:** Resolved  
+**Assumed:** The shortest timeout of the events in the batch.  
+
+Each event type gives its own timeout, and one batch can hold several event types.
+
+**Answer:** The shortest timeout in the batch.  
+**Answered by:** Corneil du Plessis, 2026-12-11  
+**Resolved in:** UC-004 BR-015  
+
+## OQ-306: Who raises the alert for the delivery failure rate?
+
+**Element:** UC-004 BR-024  
+**Raised by:** /use-case-spec, 2026-12-11  
+**Blocking:** No  
+**Status:** Resolved  
+**Assumed:** Monitoring raises it from the observability records of the library (NFR-021).  
+
+The library logs and publishes each delivery failure.
+
+**Answer:** Confirmed  
+**Answered by:** Corneil du Plessis, 2026-12-11  
+**Resolved in:** UC-004 BR-024  
+
+## OQ-307: What does the MVP do with an event type that sets the indicator 'regulated-payload'?
+
+**Element:** UC-001 BR-009  
+**Raised by:** /use-case-spec, 2026-12-11  
+**Blocking:** No  
+**Status:** Resolved  
+**Assumed:** The entry is not valid and the system does not start (A1).  
+
+Regulated event types are out of scope for the MVP. Readings: (a) reject the entry; (b) ignore the indicator.
+With (b), a payload that the owner meant to protect reaches the index.
+
+**Answer:** Confirmed  
+**Answered by:** Corneil du Plessis, 2026-12-11  
+**Resolved in:** UC-001 BR-009, UC-001 A1  
+
+## OQ-308: Does the system check the schema of an event type or use it to check a payload?
+
+**Element:** UC-001 BR-019  
+**Raised by:** /use-case-spec, 2026-12-11  
+**Blocking:** No  
+**Status:** Resolved  
+**Assumed:** No. The system keeps the schema as text and checks neither the schema nor the payload.  
+
+An entry can hold the complete schema in the property `schema`. C-014 says that the system does not define a payload schema.
+Readings: (a) keep it only; (b) reject a schema that is not valid at start; (c) also check each payload at publish.
+
+**Answer:** The service will validate that the schema is a valid schema.  
+The service will use the schema to validate the payload on publish.  
+**Answered by:** Corneil du Plessis, 2026-12-11  
+**Resolved in:** UC-001 BR-019, UC-002 BR-017, UC-002 A11, FR-133, FR-134  
+
+## OQ-309: What does the system do when an existing index has a different mapping?
+
+**Element:** UC-001 BR-022  
+**Raised by:** /use-case-spec, 2026-12-11  
+**Blocking:** No  
+**Status:** Resolved  
+**Assumed:** The system does not compare the mapping. It starts and leaves the index unchanged.  
+
+A new release can need a new field. The strict mapping then refuses the documents, and the sink stops.
+Readings: (a) leave the index; (b) do not start; (c) add the new fields to the mapping.
+
+**Answer:** Confirmed  
+**Answered by:** Corneil du Plessis, 2026-12-11  
+**Resolved in:** UC-001 BR-022  
+
+## OQ-310: How does the object `event-subscription` accept the property names of the criteria?
+
+**Element:** UC-001 BR-022  
+**Raised by:** /use-case-spec, 2026-12-11  
+**Blocking:** No  
+**Status:** Resolved  
+**Assumed:** The property values are one flattened field inside the object. The other fields of the object are declared.  
+
+The criteria can name any property, and a strict mapping refuses an unknown field.
+Readings: (a) one flattened field for the property values; (b) the object accepts new fields; (c) the index keeps the object and does not index it.
+
+**Answer:** the event-subscription will contain the following properties.  
+optional topic: String  
+optional event-types: String [] evaluated against event-type name  
+optional age: String (duration) evaluated against publish time  
+optional properties: Array [] of  
+name: String  
+optional operator: String default is ==  
+value: String  
+expressions: String [] each is a SpeL expression that is evaluated against the loaded Event object.  
+**Answered by:** Corneil du Plessis, 2026-12-11; Corneil du Plessis, 2026-12-11 (ordering and match operators; keep the correlation identity and the name)  
+**Resolved in:** UC-001 BR-022, UC-004 BR-018, UC-004 BR-019, UC-004 BR-023, FR-049, FR-125, FR-132  
+
+## OQ-311: Does a message without a property meet a criterion on that property?
+
+**Element:** UC-004 BR-019  
+**Raised by:** /use-case-spec, 2026-12-11  
+**Blocking:** No  
+**Status:** Resolved  
+**Assumed:** No, for each operator, also for `!=`.  
+
+Readings: (a) it never meets the criterion; (b) it meets a `!=` criterion.
+
+**Answer:** Confirmed  
+**Answered by:** Corneil du Plessis, 2026-12-11  
+**Resolved in:** UC-004 BR-019  
+
+## OQ-312: What happens when an expression gives an error on a message?
+
+**Element:** UC-004 A10  
+**Raised by:** /use-case-spec, 2026-12-11  
+**Blocking:** No  
+**Status:** Resolved  
+**Assumed:** The delivery fails: the system tries again and then moves the message to the dead-letter queue.  
+
+Readings: (a) a failed delivery; (b) the status IGNORED.
+
+**Answer:** Confirmed. Also log expression, message as JSON and error, publish error to observability  
+**Answered by:** Corneil du Plessis, 2026-12-11  
+**Resolved in:** UC-004 A10, UC-004 BR-026  
+
+## OQ-313: Which JSON Schema draft applies, and may a schema refer to another document?
+
+**Element:** UC-001 BR-019  
+**Raised by:** /use-case-spec, 2026-12-11  
+**Blocking:** No  
+**Status:** Resolved  
+**Assumed:** Draft 2020-12 unless the schema names another in `$schema`. A reference outside the schema is not valid.  
+
+The entry holds the complete schema. Readings of the reference: (a) not valid; (b) the system loads the other document.
+
+**Answer:** Confirmed  
+**Answered by:** Corneil du Plessis, 2026-12-11  
+**Resolved in:** UC-001 BR-019  
+
+## OQ-314: Does an event without a payload match the schema of its event type?
+
+**Element:** UC-002 BR-017  
+**Raised by:** /use-case-spec, 2026-12-11  
+**Blocking:** No  
+**Status:** Resolved  
+**Assumed:** No. The system rejects it.  
+
+The payload is optional in the entity model. Readings: (a) reject; (b) accept without a check.
+
+**Answer:** Confirmed  
+**Answered by:** Corneil du Plessis, 2026-12-11  
+**Resolved in:** UC-002 BR-017  
+
+## OQ-315: Which names does an expression use for the attributes of an event?
+
+**Element:** UC-004 BR-019  
+**Raised by:** /use-case-spec, 2026-12-11  
+**Blocking:** No  
+**Status:** Resolved  
+**Assumed:** The names of the loaded `Event` object in camel case, for example `eventType` and `correlationId`.  
+
+The entity model writes `event_type` and `correlation_id`. Readings: (a) the names of the object; (b) the names of the entity model.
+
+**Answer:** Confirmed  
+**Answered by:** Corneil du Plessis, 2026-12-11  
+**Resolved in:** UC-004 BR-019  

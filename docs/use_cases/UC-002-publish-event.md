@@ -7,23 +7,23 @@
 **Primary Actor:** Event Producer  
 **Goal:** Place an event in the event log of its event type so that a subscriber can read it at any later time  
 **Trigger:** Event Producer sends an event  
-**Status:** Draft  
+**Status:** Approved  
 
-**Requirements:** [FR-001, FR-003, FR-004, FR-006, FR-011, FR-012, FR-013, FR-014, FR-016, FR-017, FR-018, FR-019, FR-020, FR-028, FR-091, FR-096, FR-106, FR-126, FR-128, NFR-004, NFR-009, NFR-011, C-008, C-009, C-010, C-020](../requirements.md)
+**Requirements:** [FR-001, FR-003, FR-004, FR-006, FR-011, FR-012, FR-013, FR-014, FR-016, FR-017, FR-018, FR-019, FR-020, FR-028, FR-091, FR-126, FR-128, FR-134, NFR-004, NFR-009, NFR-011, C-008, C-009, C-010, C-020](../requirements.md)
 
 ## Preconditions
 
-- The service has loaded the registry of event types at its start (UC-001)
-- The topic of every registered event type exists, because the system creates it at registration or at application start (UC-001)
+- The system has loaded the event registry from the application resource (UC-001)
+- The topic of every registered event type exists, because the system creates it at application start (UC-001)
 
 ## Main Success Scenario
 
-1. Event Producer sends an event with its event type, its producer, its properties and its payload, and optionally its correlation identity and its occurred time. The correlation identity is not required. The system checks the authentication of the Event Producer before it handles the event.
-2. System finds the topic and the current version of the event type in the registry. It compares the field `producer` of the event with the owner of the event type, and it accepts the event only when they are the same (BR-012).
-3. System checks that the event holds every required field, that no property has a reserved name, and that every property value is a string.
-4. System gives the event a unique and permanent event identity. It sets the occurred time to the time of receipt when the Event Producer sent none. It gives the event identity as the correlation identity when the Event Producer sent none. It records the version of the event type on the event.
+1. Event Producer sends an event and names itself in a request parameter and in the event (BR-016).
+2. System finds the event type, compares the two producer names and checks the owner (BR-016, BR-012).
+3. System checks the property names and values, and checks the payload against the schema of the event type (BR-017).
+4. System gives the event its identity and records the version of the event type (BR-001, BR-008). It sets an absent occurred time and correlation identity (BR-002).
 5. System sets the publish time of the event.
-6. System places the event in the event log of the topic, with the correlation identity as the key of the message. The correlation identity is the one the Event Producer sent, or the event identity when it sent none.
+6. System places the event in the event log of the topic, with the correlation identity as the key, and waits for the acknowledgement (BR-014).
 7. System adds the event to the map of the last events of its topic (UC-008 BR-008).
 8. System confirms to Event Producer that the event log has acknowledged the event, and returns the event identity.
 
@@ -31,7 +31,7 @@
 
 ### A1: Event Type Is Unknown
 
-**Trigger:** The registry holds no valid entry for the event type (step 2)  
+**Trigger:** The registry holds no entry for the event type (step 2)  
 **Flow:**
 
 1. System rejects the event and names the event type.
@@ -39,7 +39,7 @@
 
 ### A2: Required Field Is Missing
 
-**Trigger:** The event lacks its event type or its producer, the required fields; a missing correlation identity is not a lack, because the system gives the event identity (step 3)  
+**Trigger:** The event has no event type or no field `producer`, or the request parameter names no producer (step 2)  
 **Flow:**
 
 1. System rejects the event and names the missing field.
@@ -75,33 +75,42 @@
 **Flow:**
 
 1. System holds the Event Producer and does not discard the event.
-2. System places the event when space is free, and the use case continues at step 7.
-3. System rejects the event with an error when the hold time passes before space is free. The hold time is a global configuration value (BR-007).
-4. Use case ends if the system rejects the event.
+2. System places the event when space is free within the send timeout (BR-014).
+3. Use case continues at step 7.
+
+_When the send timeout passes before space is free, A7 applies._
 
 ### A7: Event Log Does Not Acknowledge
 
-**Trigger:** The event log does not acknowledge the event within the acknowledgement timeout (step 6, BR-014)  
+**Trigger:** The event log does not acknowledge the event within the send timeout (step 6, BR-014)  
 **Flow:**
 
 1. System tells Event Producer that the placement of the event is not confirmed.
 2. Event Producer sends the event again, which is a new event with a new event identity, or gives up.
 3. Use case ends.
 
-### A8: Event Producer Is Not Permitted
-
-**Trigger:** The connection of Event Producer is not authenticated (step 1)  
-**Flow:**
-
-1. System refuses the event.
-2. Use case ends.
-
 ### A9: Event Producer Is Not the Owner
 
-**Trigger:** The field `producer` of the event is not the owner of the event type (step 2)  
+**Trigger:** The producer name of the request is not the owner of the event type (step 2)  
 **Flow:**
 
-1. System refuses the event and names the event type.
+1. System rejects the event immediately with a permission error and names the event type (BR-012).
+2. Use case ends.
+
+### A10: Producer Names Differ
+
+**Trigger:** The request parameter and the field `producer` give different names (step 2)  
+**Flow:**
+
+1. System rejects the event as input that is not valid and names both values (BR-016).
+2. Use case ends.
+
+### A11: Payload Does Not Match the Schema
+
+**Trigger:** The payload is not JSON or does not match the schema of the event type (step 3)  
+**Flow:**
+
+1. System rejects the event and names the event type and each violation of the schema.
 2. Use case ends.
 
 ## Postconditions
@@ -109,7 +118,7 @@
 ### Success Postconditions
 
 - The event log of the topic holds the event with all its fields, including the version of its event type, in the order of publication within its partition
-- The event log keeps the event for the retention of its topic, which the global maximum retention and the override of the event type give, and no application can change or delete it
+- The event log keeps the event for the retention of its topic, and no application can change or delete it
 - The system has published one observability record for this execution (BR-015)
 - The map of the last events of the topic holds the event, and it holds no more than the last 2 events of the topic (UC-008 BR-008)
 - Event Producer holds the event identity from the confirmation
@@ -119,24 +128,25 @@
 - The event log holds no partial event
 - No event that the event log acknowledged is lost
 - The event log holds no event with an unregistered event type
-- The event log holds no event from a producer that is not the owner of its event type
+- The event log holds no event whose payload does not match the schema of its event type
+- The event log holds no event with a producer name other than the owner of its event type
 - The event log holds no event in a topic other than the topic that the registry gives for its event type
 - The map of the last events holds no event that the event log did not acknowledge
-- A rejected or failed execution has an observability record with the outcome FAILED (BR-015)
+- A rejected or failed execution has an observability record with the outcome INVALID_INPUT or FAILED (BR-015)
 
 ## Business Rules
 
 ### BR-001: Event Identity
 
-The system creates the event identity. It is unique and permanent, and it sorts by time. The event identity never changes. The Event Producer can set the correlation identity and the properties in advance. The correlation identity is optional: when the Event Producer gives none, the system gives the event identity as the correlation identity, so every event has a correlation identity.
+The system creates the event identity. It is unique and permanent, and it sorts by time. The event identity never changes. The Event Producer can set the correlation identity and the properties in advance.
 
 ### BR-002: Two Times
 
-Each event carries an occurred time and a publish time. The occurred time is optional, and the system sets it when the Event Producer sends none. The system determines the publish time.
+Each event carries an occurred time and a publish time. The system determines the publish time. When the Event Producer sends no occurred time, the system uses the time of receipt. When it sends no correlation identity, the system uses the event identity.
 
 ### BR-003: Properties Are Strings
 
-Each property value is a string. A comparison of a property value is an exact comparison.
+Each property value is a string. UC-004 BR-019 defines how a query compares a property value.
 
 ### BR-004: Order Within a Topic
 
@@ -152,11 +162,11 @@ The log position of the event is not a business key. The event identity is the k
 
 ### BR-007: Delivery Guarantee
 
-The event log keeps each event at least once. An event is never lost after the event log acknowledges it. The Event Producer gets a confirmation only when the event log has acknowledged the event. When the event log is full, the system holds the Event Producer for the hold time. A global configuration gives the hold time. The system then rejects the event with an error. It never discards the event.
+The event log keeps each event at least once. An event is never lost after the event log acknowledges it. The Event Producer gets a confirmation only when the event log has acknowledged the event. When the event log is full, the system holds the Event Producer until the send timeout (BR-014). It then gives the Event Producer an error. It never discards an event that the event log acknowledged.
 
 ### BR-008: Required Fields
 
-An event carries its event type and its producer. The correlation identity is optional: when the event has none, the system gives the event identity as the correlation identity. The event does not carry a topic: the event type gives the topic. The event type holds the schema and the schema version. The system records the version of the event type on the event (OQ-178).
+An event carries its event type and its producer. The correlation identity is optional (BR-002). The event does not carry a topic: the event type gives the topic. The event type can hold the schema of the payload (UC-001 BR-019). The system records the version of the event type on the event.
 
 ### BR-009: Reserved Property Names
 
@@ -168,20 +178,33 @@ The system does not deduplicate events. An event sent again is a new event with 
 
 ### BR-011: Registry Held From Start
 
-The system reads the registry when it starts and does not start when it cannot read the registry. A change through UC-001 updates the registry that the system holds.
+The system loads the registry from the application resource when it starts. It does not start when it cannot load the registry. The registry holds one entry with the version 1 for each event type. The MVP has no retired event type and no change at run time.
 
 ### BR-012: Produce Permission
 
-Produce permission is implied for the owner of the event type. Only the owner of an event type produces events of that type (UC-001 BR-014). The system compares the field `producer` of the event with the owner of the event type (OQ-224). The permission of an owner is wider than publishing (FR-091), but this use case checks publishing only. The permission follows from the ownership of the event type, and no separate permission on a topic or a namespace applies (OQ-177).
+Only the owner of an event type publishes events of that type (FR-091). The system compares the producer name of the request with the owner of the event type. This is the only permission check of this use case. The MVP does not authenticate the Event Producer, so the check trusts the name. No separate permission on a topic or a namespace applies. The API returns the status code 403 for this permission error (A9).
 
 ### BR-013: Map of Last Events
 
 The system adds an event to the map of its topic after the event log acknowledges the event. The map keeps the last 2 events of each topic. UC-008 BR-008 defines the map. The map is in memory, and the event log stays the only record of the event.
 
-### BR-014: Acknowledgement Timeout
+### BR-014: Synchronous Publish
 
-A global configuration gives the acknowledgement timeout. An event type can override it (OQ-227). The system waits for the acknowledgement of the event log for this time only.
+The system publishes each event synchronously. The publish succeeds only after the event log has acknowledged the event. The global configuration property `spring.pulsar.producer.send-timeout` gives the longest wait, also while the event log is full. An event type cannot override it.
 
 ### BR-015: Observability Record
 
-The system publishes one observability record for each execution of this use case (FR-128, C-020). The record holds the timestamp, the duration and the outcome. The system uses Micrometer to publish it. The outcome is SUCCESS when the use case ends normally. The outcome is FAILED when a method catches an exception or the use case ends in an alternative flow.
+The system publishes one observability record for each execution of this use case (FR-128, C-020). The record holds the timestamp, the duration and the outcome. The system uses Micrometer to publish it. The outcome is:
+
+- SUCCESS when the event log acknowledges the event, also after a hold (A6)
+- INVALID_INPUT when the system rejects input that is missing or not valid (A1 to A5, A9 to A11)
+- FAILED when the event log does not acknowledge within the send timeout (A7)
+- FAILED when a method catches an exception
+
+### BR-016: Producer Name
+
+A publish request must specify a producer in a request parameter. A request without it is input that is missing (A2). The request parameter and the field `producer` of the event both name the Event Producer. The two names must be equal. An event type has one owner. A difference is input that is not valid, not a permission error (A10).
+
+### BR-017: Payload Schema
+
+When the event type gives a schema, the system checks the payload against this JSON Schema before it places the event (UC-001 BR-019). An event without a payload does not match. When the event type gives no schema, the system does not check the payload.
