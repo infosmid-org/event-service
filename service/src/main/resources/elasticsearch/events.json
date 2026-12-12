@@ -1,0 +1,17 @@
+{
+  "mappings": {
+    "dynamic": "strict",
+    "properties": {
+      "event_id": { "type": "keyword" },
+      "event_type": { "type": "keyword" },
+      "event_version": { "type": "integer" },
+      "producer": { "type": "keyword" },
+      "correlation_id": { "type": "keyword" },
+      "occurred_at": { "type": "date" },
+      "published_at": { "type": "date" },
+      "properties": { "type": "flattened" },
+      "payload": { "type": "object", "enabled": false },
+      "ingested_at": { "type": "date" }
+    }
+  }
+}

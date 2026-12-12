@@ -1,0 +1,18 @@
+{
+  "mappings": {
+    "dynamic": "strict",
+    "properties": {
+      "id": { "type": "keyword" },
+      "event_id": { "type": "keyword" },
+      "status_topic": { "type": "keyword" },
+      "subscriber_id": { "type": "keyword" },
+      "subscription": { "type": "keyword" },
+      "status": { "type": "keyword" },
+      "acknowledged": { "type": "boolean" },
+      "attempt": { "type": "integer" },
+      "reason": { "type": "keyword", "ignore_above": 500 },
+      "status_at": { "type": "date" },
+      "ingested_at": { "type": "date" }
+    }
+  }
+}
