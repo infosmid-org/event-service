@@ -1,0 +1,8 @@
+[
+  { "name": "shop.order.created", "owner": "shop", "topic": "uc001-orders",
+    "retention": "P7D" },
+  { "name": "shop.order.cancelled", "owner": "shop", "topic": "uc001-orders",
+    "retention": "P14D", "max_age": "P1D", "max_retry": 5, "ack_timeout": "PT10S",
+    "schema": { "type": "object", "required": ["order"] } },
+  { "name": "uc001-heartbeat", "owner": "ops" }
+]
