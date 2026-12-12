@@ -5,11 +5,11 @@
 **Use Case ID:** UC-002  
 **Use Case Name:** Publish Event  
 **Primary Actor:** Event Producer  
-**Goal:** Place an event in the event log of its event type so that a subscriber can read it at any later time  
+**Goal:** Place an event in the event log of its event type so that a subscriber can read it for the retention of its topic  
 **Trigger:** Event Producer sends an event  
 **Status:** Approved  
 
-**Requirements:** [FR-001, FR-003, FR-004, FR-006, FR-011, FR-012, FR-013, FR-014, FR-016, FR-017, FR-018, FR-019, FR-020, FR-028, FR-091, FR-126, FR-128, FR-134, NFR-004, NFR-009, NFR-011, C-008, C-009, C-010, C-020](../requirements.md)
+**Requirements:** [FR-001, FR-003, FR-004, FR-006, FR-011, FR-012, FR-013, FR-014, FR-016, FR-017, FR-018, FR-019, FR-020, FR-028, FR-091, FR-126, FR-128, FR-134, NFR-004, NFR-009, NFR-011, NFR-014, C-008, C-009, C-010, C-020](../requirements.md)
 
 ## Preconditions
 
@@ -110,7 +110,15 @@ _When the send timeout passes before space is free, A7 applies._
 **Trigger:** The payload is not JSON or does not match the schema of the event type (step 3)  
 **Flow:**
 
-1. System rejects the event and names the event type and each violation of the schema.
+1. System rejects the event and names the event type and the reason, or each violation of the schema.
+2. Use case ends.
+
+### A12: Field Is Not Valid
+
+**Trigger:** The producer name contains `:`, `/` or whitespace, the producer name or the correlation identity is longer than 100 characters, or the occurred time is not an ISO 8601 date and time (step 2)  
+**Flow:**
+
+1. System rejects the event as input that is not valid and names the field.
 2. Use case ends.
 
 ## Postconditions
@@ -128,7 +136,7 @@ _When the send timeout passes before space is free, A7 applies._
 - The event log holds no partial event
 - No event that the event log acknowledged is lost
 - The event log holds no event with an unregistered event type
-- The event log holds no event whose payload does not match the schema of its event type
+- The event log holds no event whose payload is not JSON or does not match the schema of its event type
 - The event log holds no event with a producer name other than the owner of its event type
 - The event log holds no event in a topic other than the topic that the registry gives for its event type
 - The map of the last events holds no event that the event log did not acknowledge
@@ -142,7 +150,7 @@ The system creates the event identity. It is unique and permanent, and it sorts 
 
 ### BR-002: Two Times
 
-Each event carries an occurred time and a publish time. The system determines the publish time. When the Event Producer sends no occurred time, the system uses the time of receipt. When it sends no correlation identity, the system uses the event identity.
+Each event carries an occurred time and a publish time. The system determines the publish time. When the Event Producer sends no occurred time, the system uses the time of receipt. When it sends no correlation identity, the system uses the event identity. An occurred time is an ISO 8601 date and time (A12). A correlation identity has a maximum of 100 characters (A12).
 
 ### BR-003: Properties Are Strings
 
@@ -170,11 +178,11 @@ An event carries its event type and its producer. The correlation identity is op
 
 ### BR-009: Reserved Property Names
 
-A property must not have the name of an event field; the reserved property names are the names of the event fields. The event has no field `subject`, and a subject is a property.
+A property must not have the name of an event field. The reserved property names are `event_id`, `event_type`, `event_version`, `producer`, `correlation_id`, `occurred_at`, `published_at`, `properties` and `payload`. Their camel case forms are also reserved, for example `eventType`. The event has no field `subject`, and a subject is a property.
 
 ### BR-010: No Deduplication
 
-The system does not deduplicate events. An event sent again is a new event with a new event identity, and a subscriber drops a duplicate by what its subscription provides.
+The system does not deduplicate events. An event sent again is a new event with a new event identity. So a subscriber cannot detect this duplicate by the event identity.
 
 ### BR-011: Registry Held From Start
 
@@ -197,14 +205,22 @@ The system publishes each event synchronously. The publish succeeds only after t
 The system publishes one observability record for each execution of this use case (FR-128, C-020). The record holds the timestamp, the duration and the outcome. The system uses Micrometer to publish it. The outcome is:
 
 - SUCCESS when the event log acknowledges the event, also after a hold (A6)
-- INVALID_INPUT when the system rejects input that is missing or not valid (A1 to A5, A9 to A11)
+- INVALID_INPUT when the system rejects input that is missing or not valid (A1 to A5, A9 to A12)
 - FAILED when the event log does not acknowledge within the send timeout (A7)
 - FAILED when a method catches an exception
 
 ### BR-016: Producer Name
 
-A publish request must specify a producer in a request parameter. A request without it is input that is missing (A2). The request parameter and the field `producer` of the event both name the Event Producer. The two names must be equal. An event type has one owner. A difference is input that is not valid, not a permission error (A10).
+A publish request must specify a producer in a request parameter. A request without it is input that is missing (A2). The request parameter and the field `producer` of the event both name the Event Producer. The two names must be equal. An event type has one owner. A difference is input that is not valid, not a permission error (A10). A producer name contains no `:`, no `/` and no whitespace, and has a maximum of 100 characters (A12).
+
+The system checks in this order, and applies the first flow that fails:
+
+1. a missing field (A2)
+2. the form of a field (A12)
+3. equal producer names (A10)
+4. the event type (A1)
+5. the owner (A9)
 
 ### BR-017: Payload Schema
 
-When the event type gives a schema, the system checks the payload against this JSON Schema before it places the event (UC-001 BR-019). An event without a payload does not match. When the event type gives no schema, the system does not check the payload.
+A payload is optional. A payload that an event has is JSON, also when its event type gives no schema (A11). When the event type gives a schema, the system checks the payload against this JSON Schema before it places the event (UC-001 BR-019). When the event type gives a schema, an event without a payload does not match. When the event type gives no schema, the system checks only that the payload is JSON.

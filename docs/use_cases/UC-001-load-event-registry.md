@@ -17,18 +17,18 @@ The API gives the list of event types. The service layer below it also loads the
 ## Preconditions
 
 - Event Owner has declared the event types in the application resource (BR-019)
-- A global configuration gives the maximum retention and the maximum age of the event log namespace
-- A global configuration gives the defaults of a new topic and the global values that an event type can override
+- A global configuration gives the maximum retention and the maximum age of the event log namespace (BR-023)
+- A global configuration gives the defaults of a new topic and the global values that an event type can override (BR-023)
 
 ## Main Success Scenario
 
 1. The application starts with the application resource of its release.
 2. System loads the event types from the resource into memory, each with the version 1.
-3. System checks the name, the owner, the override values, the schema and the prefix of each event type (BR-014, BR-015, BR-019).
+3. System checks the name, the owner, the topic, the override values, the schema and the prefix of each event type (BR-004, BR-014, BR-015, BR-019). It reads each schema that an entry gives as a URI, and it keeps the parsed schemas in a map by event type.
 4. System checks the retention and the maximum age of each event type, and applies the global values (BR-002, BR-012).
 5. System determines the topic of each event type (BR-004).
 6. When all event types are valid, system creates each missing index, topic, status topic, dead-letter topic and sink (BR-007, BR-022).
-7. System raises the retention of an existing topic when an event type needs a longer one (BR-010).
+7. System raises the retention of an existing topic when its value is longer (BR-010).
 8. System creates the audit topic of the subscriptions and its sink, when they do not exist (BR-020).
 9. Event Owner asks for the list of event types.
 10. System shows each event type with its version, its topic and its owner (BR-013).
@@ -37,13 +37,10 @@ The API gives the list of event types. The service layer below it also loads the
 
 ### A1: Entry Is Not Valid
 
-**Trigger:** An entry has a name, owner, override value or schema that is missing or not valid (step 3)  
+**Trigger:** An entry has a name, owner, topic, override value or schema that is missing or not valid (step 3)  
 **Flow:**
 
-1. System does not start, and reports each entry, each field that is not valid and the reason.
-
-_The name of another entry and the indicator 'regulated-payload' (BR-009) are also not valid._
-
+1. System does not start, and reports each entry, each field that is not valid and the reason. The name of another entry, an unknown property (BR-019), a property that the entry gives two times and the indicator 'regulated-payload' (BR-009) are also not valid.
 2. System publishes the observability record with the outcome INVALID_INPUT (BR-018).
 3. Use case ends.
 
@@ -70,13 +67,13 @@ _The name of another entry and the indicator 'regulated-payload' (BR-009) are al
 **Trigger:** The system cannot create an index, a topic, a sink or the ingest pipeline, or cannot raise a retention (step 6, step 7 or step 8)  
 **Flow:**
 
-1. System does not start, and reports the index, the topic or the sink and the reason.
+1. System does not start, and reports the index, the topic, the sink or the ingest pipeline and the reason.
 2. System publishes the observability record with the outcome FAILED (BR-018).
 3. Use case ends.
 
 ### A6: Resource Cannot Be Read
 
-**Trigger:** The system cannot read the application resource (step 2)  
+**Trigger:** The system cannot read the application resource, or the resource is not a JSON array (step 2)  
 **Flow:**
 
 1. System does not start, and reports the reason.
@@ -88,6 +85,7 @@ _The name of another entry and the indicator 'regulated-payload' (BR-009) are al
 ### Success Postconditions
 
 - The registry in memory holds each event type of the application resource, with the version 1
+- The system holds the parsed schema of each event type that has a schema, in a map by event type
 - The topic, the status topic and the dead-letter topic of each event type exist
 - Each topic and each status topic has a sink
 - The ingest pipeline of Elasticsearch is configured
@@ -119,7 +117,7 @@ Deferred after the MVP. A change never edits a registry entry. Each change is a 
 
 ### BR-004: Default Topic
 
-When an entry names no topic, the event type name is the topic.
+When an entry names no topic, the event type name is the topic. An entry that names a topic gives a short name, without a tenant and a namespace. A topic name has the same form as an event type name (BR-015). Each topic of an event type is in the event log namespace.
 
 ### BR-005: Valid Periods Are Set by the System
 
@@ -134,15 +132,15 @@ Deferred after the MVP. The system deletes no registry entry. The name of a reti
 The system creates topics only after all event types pass the checks. It takes the set of topics of those event types. At each start, it creates what is missing for each topic of the set:
 
 - the topic
-- the status topic, with the name of the topic followed by `-status`
-- the dead-letter topic, with the name of the topic followed by `-dlq`
+- the status topic, with the name of the topic followed by `:status`
+- the dead-letter topic, with the name of the topic followed by `:dlq`
 - a Pulsar IO Elasticsearch sink for the topic and for the status topic (FR-123)
 
-These topics are in the namespace of the topic. A dead-letter topic has no sink. The system also configures the ingest pipeline of Elasticsearch that adds `ingested_at` (FR-127).
+These topics are in the namespace of the topic. No name in an entry can contain `:` (BR-015). So the name of a status topic or a dead-letter topic is never the topic of an event type. A dead-letter topic has no sink. The system also configures the ingest pipeline of Elasticsearch that adds `ingested_at` (FR-127).
 
-Each sink uses an index user with write permission on the indexes only (FR-094, NFR-016).
+The operator configures the index user and the TLS version at deployment. The index user has write permission on the indexes only (FR-094, NFR-016). Each connection uses TLS 1.2 or later (NFR-014). The system gives the configured index user to each sink. It does not check the index user or the TLS version.
 
-The system never deletes a topic and never compacts an event topic. The retention of an event log topic is never unlimited.
+The system never deletes a topic and never compacts an event topic. The system never sets an unlimited retention (BR-010).
 
 ### BR-008: Read-Only Registry
 
@@ -154,7 +152,7 @@ Deferred after the MVP. An event type with the indicator 'regulated-payload' has
 
 ### BR-010: Shared Topic Retention
 
-A topic that several event types share has the largest retention of those event types, within the global maximum. At start, the system raises the retention of an existing topic to this value. The system never shortens the retention of a topic.
+A topic that several event types share has the largest retention of those event types, within the global maximum. A status topic and a dead-letter topic get the retention of their topic. The audit topic of the subscriptions gets the global maximum. At start, the system raises the retention of each of these topics to its value when the retention is shorter. The system never shortens the retention of a topic. A topic that already has an unlimited retention keeps it, and the system does not change it. The event log keeps a retention in whole minutes, so the system rounds a retention up to whole minutes.
 
 ### BR-011: File Is Applied Once
 
@@ -166,7 +164,7 @@ An event type can override these global values:
 
 - the retry limit of the registered function
 - the acknowledgement timeout of a listener (UC-004 BR-015)
-- the retention and the maximum age, with a smaller value only
+- the retention and the maximum age, with a value that is not larger than the global maximum
 
 ### BR-013: Reading the Registry
 
@@ -174,11 +172,11 @@ The API gives the list of event types. No operation of the API changes an event 
 
 ### BR-014: Owner
 
-Each entry names an owner. The system does not authenticate the owner.
+Each entry names an owner. The name of an owner contains no `:`, no `/` and no whitespace. The system does not authenticate the owner.
 
 ### BR-015: Event Type Name and Prefix
 
-An event type name is a series of words that dots separate. The portion before the last dot is the prefix. A name of one word has no prefix. Event types whose prefixes overlap belong to one owner. The system checks this when it loads the registry.
+An event type name is a series of words that dots separate. A word has one or more of the letters A to Z and a to z, digits, `_` and `-`. So a name contains no `:`, no `/` and no whitespace. The portion before the last dot is the prefix. A name of one word has no prefix. Event types whose prefixes overlap belong to one owner. The system checks this when it loads the registry.
 
 ### BR-016: Audit Trail of the Event Type
 
@@ -194,18 +192,28 @@ Each start and each request for the list publishes one observability record (FR-
 
 ### BR-019: Application Resource
 
-The application resource holds one entry for each event type. An entry gives these values:
+The application resource is the file `event-types.json` of the application. It holds a JSON array with one entry for each event type. An entry gives these values:
 
-- the name and the owner
-- optionally the topic
-- optionally the property `schema`, which holds the complete JSON Schema of the event payload
-- optionally the overrides of BR-012
+- `name` and `owner`
+- optionally `topic`
+- optionally `schema`, which holds the JSON Schema of the event payload as a JSON object, as a URI, or as the text of a JSON Schema
+- optionally the overrides of BR-012: `retention`, `max_age`, `max_retry` and `ack_timeout`
 
-The system checks that a `schema` is a valid JSON Schema. A schema that refers to a document outside itself is not valid. A schema without `$schema` uses the draft 2020-12. An entry has no property for a schema name or a schema version. A retry limit is a whole number of 0 or more. A timeout, a retention and a maximum age are periods above zero. A change of an event type needs a new release of the application.
+An entry with a different property, or with a property that it gives two times, is not valid. A period is an ISO 8601 duration, for example `P7D`. It can have years, months, weeks, days and a time. The system counts a year as 365 days, a month as 30 days and a week as 7 days.
+
+The system reads the value of `schema` in this way:
+
+- A JSON object is the complete JSON Schema.
+- A JSON string is first a URI. The URI has the scheme `classpath`, `file` or `https`. The system reads the document at the URI once, at start.
+- A JSON string that is not a URI is the text of a JSON Schema. The system parses the text.
+
+The system checks that the schema is a valid JSON Schema. An entry is not valid when the system cannot read the document at the URI, or when the document is not a valid JSON Schema. The system never reads a URI again after the start. It keeps the parsed schema of each event type in a map by event type, and a publish uses this map (UC-002 BR-017). A schema that refers to a document outside itself is not valid. A schema without `$schema` uses the draft 2020-12. An entry has no property for a schema name or a schema version. A retry limit is a whole number of 0 or more. A timeout, a retention and a maximum age are periods above zero. A change of an event type needs a new release of the application.
+
+A name and an owner have a maximum of 100 characters. A full topic name has a maximum of 300 characters. A schema has a maximum of 65,535 characters. This limit applies to the text of the schema, also to the document that a URI gives.
 
 ### BR-020: Audit Topic of the Subscriptions
 
-The audit topic of the subscriptions is in the event log namespace. The service creates the topic and its sink at start. The sink copies the topic to the subscription change index (FR-123).
+The audit topic of the subscriptions has the name `subscription:audit` and is in the event log namespace. No topic of an event type can have this name (BR-015). The service creates the topic and its sink at start. The sink copies the topic to the subscription change index (FR-123).
 
 ### BR-021: Change of Topic in a New Release
 
@@ -222,3 +230,16 @@ At each start, the system creates each missing index in Elasticsearch, before it
 Each index has a strict mapping, so it refuses a document with an unknown field (FR-039). The fields are those of its entity in the entity model, with `ingested_at`. The metadata has typed fields (FR-036). The properties of an event are one flattened field (FR-037). The index keeps the payload and does not index it (FR-038). The event identity is the document identity of an event (FR-015). The system never deletes an existing index and never changes its mapping.
 
 The property `event-subscription` of a subscription change is a JSON object, and its mapping type is `object`. The object has typed fields for the fields that UC-004 BR-023 names. A property name of a criterion is a value of the field `name` in `properties`, so a new property name needs no mapping change.
+
+### BR-023: Global Values
+
+The global configuration has these defaults:
+
+- the event log namespace `public/default`
+- a maximum retention of 30 days
+- a maximum age of 30 days
+- a retry limit of 3
+- an acknowledgement timeout of 30 s
+- topics without partitions
+
+An operator can change each of these values. The name of the audit topic is fixed (BR-020).

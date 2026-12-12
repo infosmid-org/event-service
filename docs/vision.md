@@ -48,7 +48,7 @@ A global configuration gives each period below. An event type can override a per
 - A query with one topic, or with event types that share a topic, an age and criteria.
 - A durable subscription for each query, which Pulsar maintains. The system applies the criteria before the subscriber processes an event.
 - A REST interface for an event producer, and a client library for an asynchronous subscriber. The library receives the events that the Pulsar client pushes.
-- Event delivery status for each event. The service publishes each status to the topic `<topic>-status`. The topic is the topic that the event type gives.
+- Event delivery status for each event. The service publishes each status to the topic `<topic>:status`. The topic is the topic that the event type gives.
 - An event index and an event delivery index in Elasticsearch, for audit and examination. The system configures a Pulsar IO sink for each topic and each status topic. The sink copies the events and the event deliveries.
 - An audit trail of the subscriptions. The system sends each record to its own index in Elasticsearch.
 

@@ -21,7 +21,7 @@
 ## Main Success Scenario
 
 1. Subscriber registers a listener with a subscriber name, a function, a query and a batch size (BR-018).
-2. System checks that the query is complete and that each criterion, expression and batch size is valid (BR-018, BR-019).
+2. System checks the subscriber name, that the query is complete, and that each criterion, expression and batch size is valid (BR-018, BR-019).
 3. System determines the one topic of the query from its registry copy and checks the age (BR-020, BR-021).
 4. System creates the durable subscription of the query, with its start at the age, and sends the audit record (BR-003, BR-023).
 5. System retrieves the next message of the subscription, in the order that the subscription gives.
@@ -37,7 +37,7 @@
 
 ### A1: Query Is Not Valid
 
-**Trigger:** The registration lacks a part, or has a criterion, expression, event type, topic, age or batch size that is not permitted (step 2 or step 3)  
+**Trigger:** The registration lacks a part, or has a subscriber name, criterion, expression, event type, topic, age or batch size that is not permitted (step 2 or step 3)  
 **Flow:**
 
 1. System rejects the registration and names the part that is not permitted.
@@ -51,7 +51,8 @@
 
 1. System removes a subscription that it created.
 2. System rejects the registration with an error that names the topic and permits a new attempt.
-3. Use case ends.
+3. System publishes the observability record with the outcome FAILED (BR-017).
+4. Use case ends.
 
 ### A3: Registered Function Fails
 
@@ -84,7 +85,7 @@
 
 ### A6: Pulsar Fails or Is Not Reachable
 
-**Trigger:** The system cannot reach Pulsar, or Pulsar refuses a retrieval, an acknowledgement or an event delivery (step 5, 7 or 10)  
+**Trigger:** The system cannot reach Pulsar, or Pulsar refuses a retrieval, an acknowledgement, an event delivery or a dead letter (step 5, 7, 9 or 10)  
 **Flow:**
 
 1. System tries again with a delay that increases after each attempt (BR-016).
@@ -120,6 +121,15 @@
 4. At the limit, the system moves the message to the dead-letter queue, acknowledges it and creates an event delivery with the status DEAD_LETTERED.
 5. System logs an error and publishes the observability record of the delivery failure (BR-024).
 6. Use case continues at step 5.
+
+### A11: Event Type Is Unknown
+
+**Trigger:** The registry copy does not hold the event type of a received message (step 6)  
+**Flow:**
+
+1. System creates an event delivery with the status UNKNOWN for the event.
+2. System acknowledges the message and does not check the criteria of the query.
+3. Use case continues at step 5.
 
 ## Postconditions
 
@@ -158,7 +168,7 @@ One query has one subscription on one topic. The subscriber name and a fingerpri
 - the property criteria with their operators
 - the expressions
 
-The fingerprint does not include the age. Listeners with the same subscriber name and the same parts share this subscription and its events. The system accepts each of them and makes no check.
+The fingerprint does not include the age. The order of the event types, the criteria and the expressions does not change the fingerprint. The subscription name contains no `:`, no `/` and no whitespace. Listeners with the same subscriber name and the same parts share this subscription and its events. The system accepts each of them and makes no check.
 
 ### BR-004: No Reset to Newest
 
@@ -217,7 +227,7 @@ The listener calls the registered function and controls the state of each messag
 
 ### BR-016: Broker Failures
 
-The configuration property `message-bus-max-retries` gives the permitted number of retries. It applies to each operation on Pulsar that the library tries again. After these retries, the library logs the problem and publishes an observability record with the outcome FAILED. It then continues to try at the longest delay, while the listener is registered.
+The configuration property `message-bus-max-retries` gives the permitted number of retries, with a default of 5. The delay before the first retry is 5 s. The delay doubles after each retry, up to a maximum of 60 s. A global configuration can change these two delays. It applies to each operation on Pulsar that the library tries again. After these retries, the library logs the problem and publishes an observability record with the outcome FAILED. It then continues to try at the longest delay, while the listener is registered.
 
 ### BR-017: Observability Record
 
@@ -231,7 +241,7 @@ Each record holds the timestamp, the duration and the outcome. The outcome is SU
 
 ### BR-018: Parts of the Query
 
-A registration has a subscriber name and a function. It can have a batch size, which is 1 or more. Its query has a topic, event types, or both. The query can also have these parts:
+A registration has a subscriber name and a function. A subscriber name contains no `:`, no `/` and no whitespace, and has a maximum of 100 characters. It can have a batch size, which is 1 or more. Its query has a topic, event types, or both. The query can also have these parts:
 
 - an age, as a duration
 - a correlation identity
@@ -280,6 +290,8 @@ A delivery fails when the registered function reports a failure, does not answer
 ### BR-025: Registry Copy of the Library
 
 The library loads the event registry from its own copy of the application resource at start, and keeps it in memory (FR-029). It does not read the registry from the service. Each entry has the version 1. The copy of the library and the copy of the service come from the same release.
+
+The library checks the entries with the rules of UC-001, and the service of the Subscriber does not start when one fails. The library has the global values of UC-001 BR-023, with the same defaults. The operator gives the library and the service the same values.
 
 ### BR-026: Expression Error
 

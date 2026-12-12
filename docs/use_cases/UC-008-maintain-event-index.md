@@ -27,7 +27,7 @@ The replication to the index needs no maintenance. The system configures it at e
 
 1. Platform Operator asks for the index status.
 2. System collects the last messages of each topic from the map and from the topic (BR-008, BR-013).
-3. System asks the index of each topic for each of these messages, by its identity.
+3. System asks the index for each of these messages, by its identity.
 4. System marks each message that the index holds as synchronized, and calculates its ingestion time (BR-009).
 5. System measures the index data and estimates the duration until it exceeds the configured amount (BR-014).
 6. System publishes this estimate as an INFO observation (BR-014).
@@ -42,7 +42,7 @@ The replication to the index needs no maintenance. The system configures it at e
 **Flow:**
 
 1. System publishes the estimate as an ALERT observation instead of an INFO observation.
-2. Use case continues at step 7.
+2. Use case continues at step 7, or at A5 step 3 in a periodic run.
 
 ### A2: Topics Hold No Message
 
@@ -57,7 +57,7 @@ The replication to the index needs no maintenance. The system configures it at e
 **Trigger:** The index does not answer (step 3 or step 5)  
 **Flow:**
 
-1. System reports that it cannot reach the index and gives no status of the messages.
+1. For a request, the system reports that it cannot reach the index and gives no status of the messages.
 2. In a periodic run, the system logs the problem and sends no report.
 3. System publishes the observability record with the outcome FAILED (BR-011).
 4. Use case ends.
@@ -126,7 +126,7 @@ A sink places an event in the index within 5 seconds at the 95th percentile (NFR
 
 ### BR-005: Status Topic Cleanup
 
-The system deletes a message of a status topic only after the sink confirms that the index holds its copy (FR-113).
+A status topic keeps its messages for the retention of its topic (FR-113, UC-001 BR-010). The system deletes no message itself.
 
 ### BR-006: Index Is Not Read for Event State
 
@@ -134,7 +134,7 @@ The query service does not read the index to determine the state of an event (C-
 
 ### BR-007: No Rebuild of an Index
 
-The system never rebuilds an index from the log. The backup of the data in Elasticsearch is outside the system. After the cleanup of a status topic, the index is the only record of an event delivery.
+The system never rebuilds an index from the log. The backup of the data in Elasticsearch is outside the system. After the retention of a status topic, the index is the only record of an event delivery.
 
 ### BR-008: Map of Last Messages
 
@@ -144,7 +144,7 @@ UC-002 adds an event to the map after Pulsar acknowledges it. In the MVP, UC-001
 
 ### BR-009: Ingestion Time
 
-The Ingestion Time of a message is the time from its publish time to the value of 'ingested_at' of its index document. The system logs each Ingestion Time that it calculates. It keeps a running minimum, maximum and average of each topic in memory. The latest Ingestion Time of a topic is that of its newest synchronized message.
+The Ingestion Time of a message is the time from its publish time to the value of 'ingested_at' of its index document. The system logs each Ingestion Time that it calculates. It keeps a running minimum, maximum and average of each topic in memory. The latest Ingestion Time of a topic is that of its newest synchronized message. Each message counts one time in the minimum, maximum and average of its topic. For an event delivery and an audit record, the publish time is the time at which the event log received the message.
 
 ### BR-010: Index Status Changes No Component
 
@@ -152,11 +152,11 @@ The check does not repair, restart or change a sink, a listener, a topic or an i
 
 ### BR-011: Observability
 
-Each execution of this use case publishes an observability record with the timestamp, the duration and the outcome. A request of the Platform Operator and a periodic run each have their own record. The outcome is SUCCESS when the execution ends normally. It is FAILED when a method catches an exception. A request has no input, so the outcome INVALID_INPUT does not occur. The system publishes the record with Micrometer as spans and metrics (FR-128, C-020).
+Each execution of this use case publishes an observability record with the timestamp, the duration and the outcome. A request of the Platform Operator and a periodic run each have their own record. The outcome is SUCCESS when the execution ends normally. It is FAILED when a method catches an exception. A run that cannot read the event log ends with the outcome FAILED and reports no status. A request has no input, so the outcome INVALID_INPUT does not occur. The system publishes the record with Micrometer as spans and metrics (FR-128, C-020).
 
 ### BR-012: Periodic Run
 
-An asynchronous job of the system runs the check at a period (FR-129). A global configuration property gives the period. The job has no actor and sends no report.
+An asynchronous job of the system runs the check at a period (FR-129). A global configuration property gives the period, with a default of 1 hour. The job has no actor and sends no report.
 
 ### BR-013: Scope of the Check
 
@@ -168,7 +168,7 @@ The check covers all messages that Pulsar IO copies to Elasticsearch:
 
 ### BR-014: Index Capacity
 
-The system holds a globally configured amount of index data (NFR-008). Each run measures the size of that data. It also measures the size of the records of the last 24 hours, by `ingested_at`. The system estimates the duration until the data exceeds the configured amount. It shows the duration as a number in the unit of its largest magnitude. When the data does not grow, the estimate has no end and the observation is INFO.
+The system holds a globally configured amount of index data (NFR-008). The default amount is 100 GB. A global configuration property gives the alarm period, with a default of 30 days. Each run measures the size of the three indexes together. It also measures the size of the records of the last 24 hours, by `ingested_at`. The system estimates the duration until the data exceeds the configured amount. It shows the duration as a number in the unit of its largest magnitude. When the data already exceeds the amount, the duration is zero. When the data does not grow, the estimate has no end and the observation is INFO.
 
 ### BR-015: Content of the Report
 

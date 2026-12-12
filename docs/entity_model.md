@@ -90,7 +90,7 @@ One event that the system receives in a publish and places in the event log. The
 
 ### EVENT_DELIVERY
 
-One status of the delivery of one event to one subscriber, published to the status topic of the topic of the event (`<topic>-status`).
+One status of the delivery of one event to one subscriber, published to the status topic of the topic of the event (`<topic>:status`).
 
 | Attribute     | Description                                                                               | Data Type | Length/Precision | Validation Rules                                                       |
 |---------------|-------------------------------------------------------------------------------------------|-----------|------------------|------------------------------------------------------------------------|
@@ -99,20 +99,21 @@ One status of the delivery of one event to one subscriber, published to the stat
 | status_topic  | Full name of the status topic that holds the delivery status                              | String    | 310              | Not Null                                                               |
 | subscriber_id | Subscriber name that the registration of the listener gives                               | String    | 100              | Not Null                                                               |
 | subscription  | Name of the durable subscription: the subscriber name and the fingerprint of the criteria | String    | 200              | Not Null                                                               |
-| status        | Delivery status of the event                                                              | String    | 20               | Not Null, Values: DELIVERED, IGNORED, DISCARDED, FAILED, DEAD_LETTERED |
+| status        | Delivery status of the event                                                              | String    | 20               | Not Null, Values: DELIVERED, IGNORED, DISCARDED, FAILED, DEAD_LETTERED, UNKNOWN |
 | acknowledged  | True when the library acknowledged the message in the subscription                        | Boolean   | 1                | Not Null                                                               |
 | attempt       | Number of the delivery attempt                                                            | Integer   | 10               | Not Null                                                               |
-| reason        | Reason for a status of IGNORED, DISCARDED, FAILED or DEAD_LETTERED                        | String    | 500              | Optional                                                               |
+| reason        | Reason for a status of IGNORED, DISCARDED, FAILED, DEAD_LETTERED or UNKNOWN               | String    | 500              | Optional                                                               |
 | status_at     | Time of the delivery status                                                               | DateTime  | -                | Not Null                                                               |
 | ingested_at   | Time when Elasticsearch received the delivery status. The ingest pipeline sets it         | DateTime  | -                | Optional                                                               |
 
 #### Constraints
 
 - A repeated attempt for the same event is a new delivery status with a higher attempt number.
-- A status topic is the topic of the event followed by `-status`.
+- A status topic is the topic of the event followed by `:status`.
 - A message that does not meet the criteria of the query on receipt has the status IGNORED, and the library acknowledges it.
 - A message that the registered function discards has the status DISCARDED, and the library acknowledges it.
-- A message with the status DEAD_LETTERED is in the dead-letter topic of its topic (`<topic>-dlq`).
+- A message with the status DEAD_LETTERED is in the dead-letter topic of its topic (`<topic>:dlq`).
+- A message whose event type the registry does not hold has the status UNKNOWN, and the library acknowledges it.
 - The status DISCARDED has the value true in the attribute acknowledged.
 - The attribute `ingested_at` exists in the event delivery index only. The ingest pipeline sets it, and the status topic has no such value.
 

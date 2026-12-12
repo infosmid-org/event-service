@@ -3177,7 +3177,7 @@ if the producer name is different from owner name we report invalid input
 **Raised by:** /use-case-spec, 2026-12-11  
 **Blocking:** No  
 **Status:** Resolved  
-**Assumed:** The name of the topic followed by `-dlq`, one for each topic.  
+**Assumed:** The name of the topic followed by `:dlq`, one for each topic.  
 
 The service creates the dead-letter topics. No specification gave a name.
 
@@ -3365,3 +3365,282 @@ The entity model writes `event_type` and `correlation_id`. Readings: (a) the nam
 **Answer:** Confirmed  
 **Answered by:** Corneil du Plessis, 2026-12-11  
 **Resolved in:** UC-004 BR-019  
+
+## OQ-316: What are the format and the property names of the application resource?
+
+**Element:** UC-001 BR-019  
+**Raised by:** /use-case-implement, 2026-12-11  
+**Blocking:** No  
+**Status:** Resolved  
+
+BR-019 lists the values of an entry. It does not give the format, the names of the properties or the rule for an unknown property. Readings: (a) strict JSON; (b) strict YAML.
+
+**Answer:** The resource is the JSON array `classpath:event-types.json`. An unknown property makes an entry not valid.  
+**Answered by:** Corneil du Plessis, 2026-12-11  
+**Resolved in:** UC-001 BR-019
+
+## OQ-317: Which characters can a word of an event type name have?
+
+**Element:** UC-001 BR-015  
+**Raised by:** /use-case-implement, 2026-12-11  
+**Blocking:** No  
+**Status:** Resolved  
+
+BR-015 gives a series of words that dots separate. It does not define a word. Readings: (a) letters, digits, `_` and `-`; (b) each character that Pulsar permits in a topic name.
+
+**Answer:** A word has the letters A to Z and a to z, digits, `_` and `-`. An empty word is not valid.  
+**Answered by:** Corneil du Plessis, 2026-12-11  
+**Resolved in:** UC-001 BR-015
+
+## OQ-318: Can an entry name a topic in another namespace?
+
+**Element:** UC-001 BR-004  
+**Raised by:** /use-case-implement, 2026-12-11  
+**Blocking:** No  
+**Status:** Resolved  
+
+BR-007 refers to the namespace of the topic. No rule says if an entry gives a short name or a full name. Readings: (a) a short name in the event log namespace; (b) a full name in each namespace.
+
+**Answer:** An entry gives a short name. The topic is in the event log namespace.  
+**Answered by:** Corneil du Plessis, 2026-12-11  
+**Resolved in:** UC-001 BR-004
+
+## OQ-319: Which flow applies when the application resource is not correct JSON?
+
+**Element:** UC-001 A6  
+**Raised by:** /use-case-implement, 2026-12-11  
+**Blocking:** No  
+**Status:** Resolved  
+
+A6 covers a resource that the system cannot read, and A1 covers an entry that is not valid. Readings: (a) A6 with the outcome FAILED; (b) A1 with the outcome INVALID_INPUT.
+
+**Answer:** A6 applies to a resource that is not correct JSON.  
+**Answered by:** Corneil du Plessis, 2026-12-11  
+**Resolved in:** UC-001 A6
+
+## OQ-320: Which global values apply when the operator sets none?
+
+**Element:** UC-001  
+**Raised by:** /use-case-implement, 2026-12-11  
+**Blocking:** No  
+**Status:** Resolved  
+
+The preconditions require global values, but state no value and no default. Readings: (a) the application gives defaults; (b) each value is a required property.
+
+**Answer:** The defaults are:
+
+- the event log namespace `public/default`
+- a maximum retention and a maximum age of 30 days
+- a retry limit of 3
+- an acknowledgement timeout of 30 s
+- topics without partitions
+- the audit topic `subscription-audit`
+
+**Answered by:** Corneil du Plessis, 2026-12-11  
+**Resolved in:** UC-001 BR-023, UC-001 BR-020
+
+## OQ-321: Which retention do the status topic, the dead-letter topic and the audit topic get?
+
+**Element:** UC-001 BR-010  
+**Raised by:** /use-case-implement, 2026-12-11  
+**Blocking:** No  
+**Status:** Resolved  
+**Assumed:** The status topic and the dead-letter topic get the retention of their topic. The audit topic gets the global maximum.  
+
+BR-010 gives the retention of a topic only. Without a retention, Pulsar can delete a dead letter that no subscription holds.
+
+**Answer:** Confirmed  
+**Answered by:** Corneil du Plessis, 2026-12-11  
+**Resolved in:** UC-001 BR-010
+
+## OQ-322: Can the topic of an entry have the name of a status topic, a dead-letter topic or the audit topic?
+
+**Element:** UC-001 BR-007  
+**Raised by:** /use-case-implement, 2026-12-11  
+**Blocking:** No  
+**Status:** Resolved  
+
+An event type `a-status` has the same topic as the status topic of the event type `a`. No rule rejects this. Readings: (a) the entry is not valid; (b) the system accepts it. The code accepts it.
+
+**Answer:** we will have a rule that a subscription, owner, producer, topic name and event-type name may not contain ':' or '/' or whitespace and then use <topic>:status and <topic>:dlq and 'subscription:audit' so that it is not possible for the system to create those names based on topic  
+**Answered by:** Corneil du Plessis, 2026-12-11  
+**Resolved in:** UC-001 BR-007, UC-001 BR-014, UC-001 BR-015, UC-001 BR-020, UC-002 BR-016, UC-004 BR-018
+
+## OQ-323: Are the property names of an entry correct?
+
+**Element:** UC-001 BR-019  
+**Raised by:** /use-case-spec, 2026-12-11  
+**Blocking:** No  
+**Status:** Resolved  
+**Assumed:** The names are those of the entity model, for example `max_retry`.  
+
+No answer gives the names. Readings: (a) the names of the entity model; (b) other names.
+
+**Answer:** Confirmed  
+**Answered by:** Corneil du Plessis, 2026-12-11  
+**Resolved in:** UC-001 BR-019
+
+## OQ-324: What happens to a producer name or a correlation identity that is too long?
+
+**Element:** UC-002 A12  
+**Raised by:** /use-case-spec, 2026-12-11  
+**Blocking:** No  
+**Status:** Resolved  
+**Assumed:** The system rejects the event.  
+
+The entity model gives a length of 100 characters, and no flow handled a longer value. Readings: (a) reject; (b) shorten.
+
+**Answer:** Confirmed  
+**Answered by:** Corneil du Plessis, 2026-12-11  
+**Resolved in:** UC-002 A12, UC-002 BR-016
+
+## OQ-325: How many retries does the library do before it reports a problem?
+
+**Element:** UC-004 BR-016  
+**Raised by:** /use-case-spec, 2026-12-11  
+**Blocking:** No  
+**Status:** Resolved  
+**Assumed:** The default of `message-bus-max-retries` is 5.  
+
+The answer on the defaults gives the delays of 5 s to 60 s, but not the number of retries.
+
+**Answer:** Confirmed  
+**Answered by:** Corneil du Plessis, 2026-12-11  
+**Resolved in:** UC-004 BR-016
+
+## OQ-326: Where does the library get its global values?
+
+**Element:** UC-004 BR-025  
+**Raised by:** /use-case-spec, 2026-12-11  
+**Blocking:** No  
+**Status:** Resolved  
+**Assumed:** The library has its own configuration with the same defaults, and applies the checks of UC-001.  
+
+The library loads the registry itself, so it needs the global values. Readings: (a) its own configuration with the same defaults; (b) the service gives them.
+
+**Answer:** Confirmed  
+**Answered by:** Corneil du Plessis, 2026-12-11  
+**Resolved in:** UC-004 BR-025
+
+## OQ-327: Which alarm period applies to the index capacity?
+
+**Element:** UC-008 BR-014  
+**Raised by:** /use-case-spec, 2026-12-11  
+**Blocking:** No  
+**Status:** Resolved  
+**Assumed:** The alarm period is 30 days.  
+
+The answer on the defaults gives the period of the job and the amount of data, but not the alarm period.
+
+**Answer:** Confirmed  
+**Answered by:** Corneil du Plessis, 2026-12-11  
+**Resolved in:** UC-008 BR-014
+
+## OQ-328: How does a job period of 1 hour give a metric with 1-minute resolution?
+
+**Element:** UC-008 BR-004  
+**Raised by:** /use-case-spec, 2026-12-11  
+**Blocking:** No  
+**Status:** Resolved  
+
+NFR-019 requires the index delay of each topic with 1-minute resolution. The default period of the job is 1 hour (UC-008 BR-012). Readings: (a) a different source gives the metric each minute; (b) the default period becomes 1 minute; (c) NFR-019 changes.
+
+**Answer:** NFR-019 changes. The metric follows the period of the job.  
+**Answered by:** Corneil du Plessis, 2026-12-11  
+**Resolved in:** NFR-019
+
+## OQ-329: How does the service apply the rule on TLS?
+
+**Element:** UC-001 BR-007  
+**Raised by:** /use-case-implement, 2026-12-11  
+**Blocking:** No  
+**Status:** Resolved  
+
+BR-007 requires TLS for each connection. Local runs and tests use plain connections. Readings: (a) TLS addresses as defaults; (b) the service refuses a plain address; (c) the operator configures TLS.
+
+**Answer:** The operator configures TLS at deployment. The service does not check it.  
+**Answered by:** Corneil du Plessis, 2026-12-11  
+**Resolved in:** UC-001 BR-007  
+
+## OQ-330: How does a publish request carry the event?
+
+**Element:** UC-002 step 1  
+**Raised by:** /use-case-implement, 2026-12-11  
+**Blocking:** No  
+**Status:** Answered  
+
+The specification names a request parameter for the producer and an event with fields. It does not give the form of the request. Readings: (a) a JSON body that holds the whole event; (b) the body is the payload, and request parameters give the other values.
+
+**Answer:** The request is a POST. The body is the payload. The request parameters `producer`, `event-type` and `correlation-id` give those values. All other request parameters are properties.  
+**Answered by:** Corneil du Plessis, 2026-12-11  
+
+## OQ-331: Does the system still compare two producer names?
+
+**Element:** UC-002 BR-016  
+**Raised by:** /use-case-implement, 2026-12-11  
+**Blocking:** No  
+**Status:** Answered  
+
+BR-016, A2 and A10 name a field `producer` of the event and a request parameter. With the request form of OQ-330, a request gives one producer name only. So A10 cannot occur.
+
+**Answer:** The request parameter `producer` is the only producer name. This follows from the answer to OQ-330.  
+**Answered by:** Corneil du Plessis, 2026-12-11  
+
+## OQ-332: How does the system read an occurred time without a time zone?
+
+**Element:** UC-002 BR-002  
+**Raised by:** /use-case-implement, 2026-12-11  
+**Blocking:** No  
+**Status:** Answered  
+
+An ISO 8601 date and time can have no zone. Readings: (a) the system rejects it; (b) the system reads it as UTC.
+
+**Answer:** The system reads it as UTC.  
+**Answered by:** Corneil du Plessis, 2026-12-11  
+
+## OQ-333: What does the system do with an empty correlation identity?
+
+**Element:** UC-002 A12  
+**Raised by:** /use-case-implement, 2026-12-11  
+**Blocking:** No  
+**Status:** Answered  
+
+The specification does not name an empty or blank correlation identity. Readings: (a) the system rejects it; (b) the system treats it as not given.
+
+**Answer:** The system rejects it and names the field.  
+**Answered by:** Corneil du Plessis, 2026-12-11  
+
+## OQ-334: What does the system do with a parameter that a request gives two times?
+
+**Element:** UC-002 A3  
+**Raised by:** /use-case-implement, 2026-12-11  
+**Blocking:** No  
+**Status:** Open  
+
+With the request form of OQ-330, each parameter value is a string. A request can give one property two times. Readings: (a) the system rejects it with A3; (b) the system joins the values; (c) the system uses one of the values. The code follows reading (a). Confirm or change it.
+
+## OQ-335: Where can the system read a schema from, and what happens when it cannot?
+
+**Element:** UC-001 BR-019  
+**Raised by:** /use-case-spec, 2026-12-12  
+**Blocking:** No  
+**Status:** Resolved  
+
+The property `schema` can give a URI. Readings of the URI schemes: (a) `classpath`, `file` and `https`; (b) `classpath` and `file` only; (c) `https` only. Readings of a document that the system cannot read: (a) the entry is not valid; (b) the system falls back to a JSON Schema.
+
+**Answer:** The schemes are `classpath`, `file` and `https`. A document that the system cannot read or that is not a valid JSON Schema makes the entry not valid, and the system does not start.  
+**Answered by:** Corneil du Plessis, 2026-12-12  
+**Resolved in:** UC-001 BR-019  
+
+## OQ-336: How does the system tell a URI from an inline schema?
+
+**Element:** UC-001 BR-019  
+**Raised by:** /use-case-spec, 2026-12-12  
+**Blocking:** No  
+**Status:** Resolved  
+
+Readings: (a) a string is a URI and an object is a schema; (b) a string is first a URI, and a string that is not a URI is the text of a schema.
+
+**Answer:** An object is a JSON Schema. A string is tried as a URI. A string that is not a URI is parsed as the text of a JSON Schema.  
+**Answered by:** Corneil du Plessis, 2026-12-12  
+**Resolved in:** UC-001 BR-019  

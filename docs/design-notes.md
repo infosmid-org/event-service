@@ -1,47 +1,68 @@
-# Immutable event log on Apache Pulsar, with a query service for subscribers
+# Immutable event log on Apache Pulsar, with queries for late subscribers
 
-This design note agrees with `docs/requirements.md`, the use cases UC-001 to UC-008 and `docs/entity_model.md`. The target is Apache Pulsar 5.0 LTS, Elasticsearch 8.x, Java 25 and Spring Boot.
+This design note agrees with these documents:
+
+- `docs/requirements.md`
+- the use cases UC-001, UC-002, UC-004, UC-007 and UC-008
+- `docs/entity_model.md`
+- `docs/architecture/stack.md`
+
+The target is Apache Pulsar 5.0 LTS, Elasticsearch 8 or later, Java 25 and Spring Boot 4.0. The note describes the MVP. §14 describes the functions that are deferred.
 
 ## 1. What the system is
 
-| # | Requirement |
+| # | Statement |
 |---|---|
-| R1 | Apache Pulsar holds an immutable event log. An event has an event identity that the service creates. It also has an event type, a producer, a correlation identity, an occurred time, a publish time, properties and a payload. |
-| R2 | The events and the event deliveries are copied into Elasticsearch for audit and examination (UC-007, UC-008). The index is never read to determine the state of an event (C-018). |
-| R3 | A Subscriber asks for the events of one topic that match criteria and an age. The age applies to the publish time, when the subscription is created. |
-| R4 | The outcome of each delivery is a message on the status topic `<topic>-status`. The system deletes the messages of a status topic after the copy to Elasticsearch is confirmed (FR-113). |
-| R5 | The event registry maps an event type to its topic, retention, batching and limits. It lives in the database of the active Spring profile, or in a read-only JSON file. The system keeps it in memory (UC-001). |
-| R6 | A query is scoped to one topic. Event types are queried together only when they share a topic. |
+| R1 | Apache Pulsar holds an immutable event log. The service creates the event identity of each event. |
+| R2 | Pulsar IO sinks copy the events, the event deliveries and the subscription audit records into Elasticsearch (UC-007, UC-008). No query reads the index to determine the state of an event (C-018). |
+| R3 | A Subscriber registers a listener with a query on one topic. The query can reach back by an age on the publish time. |
+| R4 | The outcome of each delivery is a message on the status topic `<topic>:status`. A status topic keeps its messages for the retention of its topic (FR-113). |
+| R5 | The event registry maps an event type to its topic and its limits. The system loads it from an application resource and keeps it in memory (UC-001). |
+| R6 | A query has one topic. Event types are queried together only when they share a topic. |
 
-The service has three entries:
+### 1.1 Entries of the MVP
 
 | Use case | Entry | Who |
 |---|---|---|
+| UC-001 Load Event Registry | Application start, and a REST request for the list of event types | Event Owner |
 | UC-002 Publish Event | REST | Event Producer |
-| UC-003 Subscribe and Fetch Events | REST: subscribe and receive, acknowledge, discard, fail | Subscriber, synchronous |
-| UC-004 Establish Asynch Event Listener | library in the service of the Subscriber, with the Pulsar client | Subscriber, asynchronous |
+| UC-004 Establish Asynch Event Listener | Library in the service of the Subscriber | Subscriber |
+| UC-007 Examine Events and Deliveries | Elasticsearch directly. The service has no entry | Auditor |
+| UC-008 Maintain Event Index | REST request for the index status, and a periodic job | Platform Operator |
 
-### The hard constraint
+### 1.2 Components
+
+| Module | Contents |
+|---|---|
+| `model` | The interfaces that the other modules share |
+| `core` | The functions that the library and the service share, for example the load of the event registry |
+| `client` | The library of the Subscriber. It runs the query (UC-004) |
+| `service` | The Spring Boot application: registry, topic and index setup, publish, index status |
+
+In the MVP, the library of the Subscriber is the query service. It applies the query and records the event deliveries. The service does not consume events for a Subscriber.
+
+### 1.3 The hard constraint
 
 Pulsar is a log. It gives access by position. It has no secondary index over message properties. A selection is therefore a scan of the messages from the position of the subscription.
 
-The design accepts the scan. The subscription starts at the age of the first request and keeps its position. Each message is read once for each query. A broker entry filter removes what it can on the broker. Elasticsearch is not a way around the scan, because the query service does not read it (C-018).
+The design accepts the scan. The subscription starts at the age of the first registration and keeps its position. Elasticsearch is not a way around the scan, because no query reads it (C-018).
 
 ## 2. Decision summary
 
 | Concern | Decision |
 |---|---|
-| System of record | Pulsar topics, no expiry of an event inside the retention period, every destructive operation denied to applications (§6) |
-| Retention | A global period and a global maximum, which an event type can lower. The regulated namespace has its own global values, and event types override them as well (FR-114 to FR-117) |
-| Registry | A database of the active profile, or a read-only JSON file. The system keeps it in memory. Each change is a new version. The event type log records the files that populate it (§5) |
-| Query | A durable subscription named from the subscriber name and a fingerprint of the criteria (§9) |
-| Criteria | The broker entry filter applies what it can. The service applies the rest on retrieval and marks each message that fails as IGNORED |
-| Order | Whatever the durable subscription gives, with no sorting, no boundary and no watermark |
-| Delivery status | DELIVERED, IGNORED, DISCARDED, FAILED, DEAD_LETTERED on `<topic>-status` (§11) |
-| Index | An event index and an event delivery index in Elasticsearch. A Pulsar IO sink copies each topic and each status topic. A regulated topic listener removes the payload of the regulated namespace and writes the regulated replication topic, which a sink copies (§7) |
-| Guarantees | At-least-once. A subscriber drops a repeat by the event identity (C-009) |
+| System of record | Pulsar topics. No event expires inside the retention of its topic (§6) |
+| Retention | A global maximum, which an event type can equal or lower. Retention is never unlimited (FR-002, C-019) |
+| Registry | The application resource `event-types.json`, read at start and kept in memory. A change needs a new release (§5) |
+| Query | A durable subscription named from the subscriber name and a fingerprint of the query (§9) |
+| Criteria | The subscription applies the age only. The library checks all other criteria on each message (FR-109) |
+| Order | The order of the durable subscription, with no sort, no boundary and no watermark |
+| Delivery status | DELIVERED, IGNORED, DISCARDED, FAILED, DEAD_LETTERED, UNKNOWN on `<topic>:status` (§11) |
+| Index | Three indexes: events, event deliveries and subscription changes. Pulsar IO sinks write them (§7) |
+| Observability | Micrometer with OpenTelemetry (C-020, ADR-001) |
+| Guarantees | At-least-once. A Subscriber drops a repeat by the event identity (C-009) |
 
-The log is the truth. The index is a copy for audit. The query is a subscription that outlives a single request.
+The log is the truth. The index is a copy for audit. The query is a subscription that outlives a listener.
 
 ## 3. Cost of a scan
 
@@ -49,7 +70,11 @@ The log is the truth. The index is a copy for audit. The query is a subscription
 work ≈ window_seconds × msgs_per_second × decode_cost
 ```
 
-A subscription pays this cost once for the window. After that it reads only new messages. A request with the same criteria continues at the next message that the system did not deliver (FR-112). Changed criteria give a new subscription and a new scan of the age. The registry limits the age. The system rejects an age that is longer than the permitted age (FR-031, FR-064).
+A subscription pays this cost one time for the window. After that it reads only new messages. A listener that registers again continues at the position of the subscription (FR-112). A changed query gives a new subscription and a new scan of the age.
+
+The maximum age limits the cost. The library rejects an age that is longer than the permitted age (FR-055, FR-064). A query reads no event that is older than its age window (NFR-005).
+
+The broker sends each message of the window to the library, also a message that the criteria exclude. Each excluded message also costs one event delivery with the status IGNORED.
 
 ## 4. Data model
 
@@ -57,22 +82,22 @@ A subscription pays this cost once for the window. After that it reads only new 
 
 | Field | Purpose | Set by |
 |---|---|---|
-| `event_id` | The event identity: unique, permanent, sortable by time (UUIDv7). The document identity in the index | The service, returned to the producer |
-| `correlation_id` | Joins related events. It is the message key. The event identity when the producer gives none | Producer, or the service |
-| `occurred_at` | When the event happened. The service gives it when the producer gives none | Producer, or the service |
+| `event_id` | Unique, permanent, sortable by time (UUIDv7). The document identity in the index | The service, returned to the producer |
+| `correlation_id` | Joins related events. It is the message key | Producer, or the event identity |
+| `occurred_at` | When the event happened | Producer, or the time of receipt |
 | `published_at` | When the service sent the event | The service |
 | `producer` | Name of the event producer. Required | Producer |
-| `properties` | Key and value pairs, mirrored into Pulsar message properties | Producer |
+| `properties` | Names and string values, also set as Pulsar message properties | Producer |
 
 The Pulsar `MessageId` is a log position and not an identity. It is not stable after an operator makes a topic again (C-007). No durable record uses it.
 
 ### 4.2 The event
 
-The event carries no topic, because the event type gives it (FR-018). The event type and the producer are required. A property name must not be the name of an event field (UC-002 BR-009). The index document uses the names of the entity model:
+The event carries no topic, because the event type gives it (FR-018). The fields are:
 
 - `event_id`
 - `event_type`
-- `event_version`
+- `event_version`, which is always 1 in the MVP
 - `producer`
 - `correlation_id`
 - `occurred_at`
@@ -80,375 +105,406 @@ The event carries no topic, because the event type gives it (FR-018). The event 
 - `properties`
 - `payload`
 
-The metadata is in the payload of the message and in the Pulsar properties. The Elasticsearch sink builds documents from the record value, so the value must hold the metadata. The broker uses the properties for filtering.
+The metadata is in the value of the message, because the sink builds documents from the value.
 
-### 4.3 Message key
+A property must not have the name of an event field, also not in camel case (UC-002 BR-009). A payload is optional, and it is JSON.
 
-The message key is the correlation identity, or the event identity when there is no correlation identity. Events with one correlation identity stay in order in one partition.
+### 4.3 Message key and order
+
+The message key is the correlation identity, or the event identity when the producer gives none. Events with one correlation identity stay in order in one partition.
 
 ### 4.4 Size
 
-Pulsar limits the size of an event (5 MB by default). The properties and the payload together must not exceed this limit. The system has no large-payload path and no object storage. The service rejects an event that is too large (UC-002 A5).
+Pulsar limits one message to 5 MB by default (C-008). The properties count toward the size. The system has no path for a large payload and no object storage (FR-010 and FR-021 are rejected).
+
+### 4.5 Publish
+
+The service checks a request in this order (UC-002 BR-016):
+
+1. a missing field
+2. the form of a field
+3. equal producer names in the request parameter and in the event
+4. a known event type
+5. a producer that is the owner of the event type
+
+The service then checks the properties and the payload. When the event type has a JSON Schema, the payload must match it (FR-134).
+
+The publish is synchronous. `spring.pulsar.producer.send-timeout` gives the longest wait, also while the log is full (FR-006). After the acknowledgement, the service adds the event to the map of the last events (§12.1). The service does not remove duplicate events. An event that a producer sends again is a new event with a new identity (UC-002 BR-010).
 
 ## 5. The event registry
 
-### 5.1 Holding the registry
+### 5.1 The application resource
 
-The registry is one entry for each version of an event type (entity `EVENT_TYPE`):
+The resource is a JSON array with one entry for each event type (UC-001 BR-019):
 
-| Field | Why the query plane needs it |
+| Property | Meaning |
 |---|---|
-| `name`, `version`, `valid_from`, `valid_to` | Each change is a new version. Valid periods do not overlap. A retired event type has an end of its valid period |
-| `topic` | The topic of the events. The reverse index is the types of a topic |
-| `retention`, `max_age` | An override that lowers the global maximum. Never higher (FR-031) |
-| `max_retry`, `max_response_size`, `stale_period` | An override of the global value |
-| `delivery_batching`, `max_batch_size` | `NONE` or `UP_TO` |
-| `schema_name`, `schema_version`, `owner` | Description of the payload and its owner |
-| `regulated_payload` | True places the topic in the `regulated` namespace. The same in every version of a name |
+| `name`, `owner` | Required |
+| `topic` | Optional short name. The default is the event type name (FR-026) |
+| `schema` | Optional complete JSON Schema of the payload |
+| `retention`, `max_age` | Optional. Not larger than the global maximum |
+| `max_retry` | Optional retry limit of the registered function |
+| `ack_timeout` | Optional acknowledgement timeout of a listener |
 
-The registry lives in the database of the active Spring profile (JDBC, MongoDB or Neo4j). A read-only registry loads from a JSON file that the configuration names before start. The system reads the whole registry into memory at start. The service does not start when it cannot read the registry. Producers and the query service read memory only.
+An unknown property makes an entry not valid. An entry has no batch policy, because the listener gives the batch size (FR-078).
 
-The system writes a change to the database and then to memory. An optimistic lock rejects a conflicting version (UC-001 A7).
+The service and the library each load their own copy of the resource from the same release. The library does not read the registry from the service. The API lists the event types and does not change them (FR-119).
 
-### 5.2 The event type log
+### 5.2 Names
 
-The system applies a file that populates or updates the registry once. At start, the system calculates the fingerprint of the file. It applies the file only when the event type log does not hold the fingerprint. After it applies the file, it writes the file name, the fingerprint and the time of use (entity `EVENT_TYPE_LOG`, FR-118). The system never changes or deletes a record.
+An event type name is a series of words that dots separate. A word has letters, digits, `_` and `-`. A topic name has the same form. An owner, a producer and a subscriber name contain no `:`, no `/` and no whitespace.
 
-The system rejects an invalid file, stops the start and writes no record. It applies a corrected file at the next start (UC-001 A13). A read-only registry never applies a file to a database.
+So no entry can take the name of a status topic, a dead-letter topic or the audit topic, because these names contain `:`.
 
-### 5.3 Resolution: from a request to a plan
+Event types whose prefixes overlap must have one owner (FR-122).
 
-A request names a topic, or event types that share a topic. The registry gives the plan.
+### 5.3 Checks at start
 
-| Request has | Resolution |
+The service checks all entries before it creates anything. It does not start in these cases:
+
+- it cannot read the resource
+- an entry is not valid
+- a `schema` is not a valid JSON Schema, or it refers to a document outside itself (FR-133)
+- a retention or a maximum age is larger than the global maximum (FR-031)
+- two owners have prefixes that overlap
+
+The library applies the same checks.
+
+### 5.4 Global values
+
+| Value | Default |
 |---|---|
-| topic only | the active types of that topic |
-| event types only | the topic of their current entries, which must be one topic. The system rejects more than one topic and names the topics and the types |
-| both | the intersection. A type that is not on the topic is rejected |
-| neither | rejected |
+| Event log namespace | `public/default` |
+| Maximum retention | 30 days |
+| Maximum age of a query | 30 days |
+| Retry limit | 3 |
+| Acknowledgement timeout | 30 s |
+| Partitions of a topic | none |
 
-The plan holds the topic and the event types. For each type, it holds the permitted age, the retry limit, the size limit and the batching policy (UC-003 step 2).
+The operator gives the library and the service the same values (UC-004 BR-025).
 
-### 5.4 Retention and shared topics
+### 5.5 Topics, sinks and indexes are created at start
 
-In Pulsar, retention is a property of the topic and not of the event type. A shared topic takes the largest override of its types, up to the global maximum (OQ-151, UC-001 BR-010). A type with no override counts as the global maximum. The registry rejects an entry that asks for more than the global maximum, so a query never promises more than the log holds. A topic that the system creates follows FR-002 and FR-009. It has a globally configured period and no compaction.
+When all entries are valid, the service creates what is missing (UC-001 BR-007, BR-020 and BR-022):
 
-### 5.5 Batching
+1. the ingest pipeline and the three indexes
+2. each topic, its status topic `<topic>:status` and its dead-letter topic `<topic>:dlq`
+3. a sink for each topic and each status topic
+4. the audit topic `subscription:audit` and its sink
 
-`NONE` gives one event in a batch. `UP_TO` gives up to the maximum batch size. A batch holds events of one event type only, so a shared topic can host both policies (UC-003 BR-007).
+A dead-letter topic has no sink. The service never deletes or compacts a topic. It never deletes or changes an existing index. When a setup step fails, the service does not start.
 
-### 5.6 Topics are created at start
+### 5.6 Retention and shared topics
 
-At start, the system checks the topic of each current registry entry. It creates the topic when the topic does not exist, in the namespace that the indicator gives. It never changes or deletes an existing topic. It publishes a status event for each topic that it creates (UC-001 BR-007).
+In Pulsar, retention is a property of a topic and not of an event type (C-005).
 
-UC-005 is the topic migration. The registry entry moves to a new topic as a new version, and the events stay on the old topic. A query that names the old topic reads the old topic, with no warning (UC-005 BR-002 and BR-007).
+| Topic | Retention |
+|---|---|
+| Topic of one event type | The retention of the event type, or the global maximum |
+| Shared topic | The largest retention of its event types |
+| Status topic and dead-letter topic | The retention of their topic |
+| Audit topic | The global maximum |
+
+At each start, the service raises a retention that is too short. It never shortens a retention.
+
+A new release can change the topic of an event type. The system does not detect this change. The old topic keeps its events (UC-001 BR-021).
 
 ## 6. Making the log immutable
 
-Pulsar never rewrites or deletes one message. It has no update operation and no delete operation for one entry. To make the log immutable, the system denies the operations that remove data in bulk. The table lists these operations.
+Pulsar has no update operation and no delete operation for one message. The deployment must control the operations that remove data in bulk.
 
 | Operation | Effect | Control |
 |---|---|---|
-| Retention expiry | Deletes acknowledged messages past the policy | Set `-1 / -1` (no limit of time and size) — [retention cookbook](https://pulsar.apache.org/docs/5.0.x/cookbooks-retention-expiry/) |
-| Message TTL | Acknowledges old messages automatically, so that they can be deleted | Leave TTL at `0` (disabled) |
-| Backlog quota with `consumer_backlog_eviction` | Drops the oldest backlog | Use `producer_request_hold` instead |
-| Inactive topic deletion | Deletes a quiet topic when the inactivity check of the broker (default every 60 s) finds it unused | Set `brokerDeleteInactiveTopicsEnabled=false` in `broker.conf` before you create topics. It is a broker setting and not a namespace policy ([Manage topics](https://pulsar.apache.org/docs/5.0.x/admin-api-topics/)) |
-| `topics truncate` | Moves all cursors to the end and deletes the inactive ledgers | Operators only. Never in the credentials of an application |
-| `topics delete` | Removes the topic and its data | Operator-only |
-| Compaction | Rewrites the read view to the newest message of each key | Do not compact the log |
+| Retention expiry | Deletes acknowledged messages past the policy | The service sets the time of §5.6 with no size limit — [retention cookbook](https://pulsar.apache.org/docs/5.0.x/cookbooks-retention-expiry/) |
+| Message TTL | Acknowledges old messages automatically | Keep TTL at `0` (FR-005) |
+| Backlog quota with `consumer_backlog_eviction` | Drops the oldest backlog | The operator uses `producer_request_hold` |
+| Inactive topic deletion | Deletes a quiet topic | Set `brokerDeleteInactiveTopicsEnabled=false` in `broker.conf` before the topics exist (FR-007, [Manage topics](https://pulsar.apache.org/docs/5.0.x/admin-api-topics/)) |
+| `topics truncate`, `topics delete` | Removes data | Operators only. Never in the credentials of an application |
+| Compaction | Keeps the newest message of each key | Do not compact an event topic (FR-009) |
 
-The retention of a topic is a globally configured period. An event type can lower it (FR-002, FR-114 to FR-117). The system uses no object storage and no offload (FR-010 is rejected).
+The service creates topics and sets retention. It does not set a TTL, a backlog quota or a broker setting.
 
-The service does not remove duplicate events. A producer that sends an event again gets a second event with a new event identity (OQ-070). A subscriber drops a repeated event by the event identity that it received (C-009).
+### 6.1 Permissions and names
 
-The credentials are more important than any one setting:
+Pulsar and Elasticsearch keep their own logins and permissions. Give each application the smallest permission:
 
-- producers: `produce` on the log namespaces only, and only through the service. A producer calls the publish operation of UC-002 (FR-021 is rejected);
-- the query service: `consume` on the log, `produce` on the status topics (FR-092);
-- subscribers: no `consume` permission on the event log (FR-093). See §15 on how the library of UC-004 reads;
-- `pulsar-admin` and namespace administration: operators only ([Managing permissions](https://pulsar.apache.org/docs/next/admin-api-permissions/)).
+- the service: create topics and sinks in its namespace, produce events and read the last messages
+- the library of a Subscriber: consume through its own durable subscription (FR-093)
+- the library of a Subscriber: produce to the status topics, the dead-letter topics and the audit topic
+- each sink: an index user that can write to the three indexes only (NFR-016)
+- namespace policy: operators only (FR-095)
 
-## 7. The Elasticsearch projection
+The MVP does not verify producer or subscriber names (FR-096 is deferred). The owner check of UC-002 trusts the name of the request. The service returns the status code 403 for a producer that is not the owner.
 
-The index is a copy for examination and audit. The query service never reads it to find the state of an event (C-018). The durable subscription holds the progress of a query. The event deliveries hold the status of an event. The index can be late without a change to what a query returns. The system does not rebuild an index from the log.
+The operator configures TLS 1.2 or later at deployment (NFR-014). The service does not check it (OQ-329).
 
-Elasticsearch holds two indexes: the event index and the event delivery index. The system configures a Pulsar IO sink for each topic and each status topic when it creates the topic (FR-123):
+## 7. The Elasticsearch copy
 
-| Index | Source | Document | Written by |
-|---|---|---|---|
-| event index | each topic of the event log namespace | `EVENT` (entity model) | the sink of the topic (C-003) |
-| event index | the regulated replication topic | `EVENT` without the payload | the sink of the regulated replication topic |
-| event delivery index | each `<topic>-status` topic | `EVENT_DELIVERY` (entity model) | the sink of the status topic |
+The index is a copy for examination and audit. It can be late, and a query does not change because of it. The system does not rebuild an index from the log (FR-041 and NFR-023 are rejected). A backup of Elasticsearch is outside the system.
 
-For the `regulated` namespace, a regulated topic listener reads each topic, removes the payload from each message and writes the copy to the regulated replication topic (FR-107). The listener writes to that topic only (FR-094). A sink then copies the regulated replication topic to the event index.
+| Index | Source | Document identity |
+|---|---|---|
+| events | each topic of an event type | `event_id` |
+| event deliveries | each status topic | `id` |
+| subscription changes | `subscription:audit` | `id` |
 
-There is no rebuild of an index from Pulsar (FR-041 and NFR-023 are rejected). The management of the data in Elasticsearch is outside the system.
+An ingest pipeline adds the field `ingested_at` to each document (FR-127). It is the default pipeline of each index.
 
 ### 7.1 Mapping rules
 
-The mapping has three main rules:
+The files in `service/src/main/resources/elasticsearch/` give the mappings.
 
-1. **`dynamic: strict`.** Without it, a free-form `properties` map creates a new Elasticsearch field for each key, and the cluster reaches its field limit. With it, an unknown field fails at index time (FR-039) and the mapping does not grow.
-2. **`properties` as `flattened`.** Any key stays searchable by exact match (`properties.region: emea`) and the mapping does not grow (FR-037).
-3. **`payload` as `type: object, enabled: false`.** The index stores the payload in `_source` and returns it on a fetch. The index never indexes the payload (FR-038).
+1. **`dynamic: strict`.** An unknown field fails at index time, and the mapping does not grow (FR-039).
+2. **`properties` of an event as `flattened`.** Each property stays searchable by exact match (FR-037).
+3. **`payload` as `object` with `enabled: false`.** The index stores the payload and does not index it (FR-038).
+4. **Typed metadata.** Identities and names are `keyword`, and times are `date` (FR-036).
+5. **`event-subscription` as `object` with typed fields.** A property criterion is a `name`, an `operator` and a `value`, so a new property name needs no new mapping.
 
-Events (field names follow the entity model):
-
-| Field | Type | Why |
-|---|---|---|
-| `event_id` | `keyword` | `_id`, deduplication |
-| `topic` | `keyword` | the topic of the event (FR-018); see OQ-085 |
-| `event_type`, `producer`, `schema_name` | `keyword` | exact filters |
-| `event_version` | `integer` | the registry version of the type |
-| `correlation_id` | `keyword` | thread queries |
-| `occurred_at`, `published_at` | `date` (`epoch_millis`) | examination by time |
-| `properties` | `flattened` | free-form metadata |
-| `payload` | `object`, `enabled:false` | stored, not searched; absent for a regulated payload |
-
-Event deliveries:
-
-| Field | Type | Why |
-|---|---|---|
-| `id` | `keyword` | `_id` |
-| `event_id` | `keyword` | the event that the status tracks |
-| `status_topic`, `subscriber_id`, `subscription` | `keyword` | attribute a delivery to a subscriber and a query |
-| `status` | `keyword` | `DELIVERED`, `IGNORED`, `DISCARDED`, `FAILED`, `DEAD_LETTERED` |
-| `acknowledged` | `boolean` | the service acknowledged the message |
-| `attempt` | `integer` | the number of the attempt |
-| `reason` | `keyword` (`ignore_above`) | read by a person, not searched |
-| `status_at` | `date` (`epoch_millis`) | examination by time |
-
-Index sorting on `published_at` and `status_at` helps range scans over a time window. The shard count depends more on the data volume than on the query count. Start with 6 primary shards for each 50 GB/day and measure.
+The event document has no topic field (OQ-085).
 
 ### 7.2 Sink configuration
 
-Each sink writes one document for each message, with the key `primaryFields`. This makes a replay safe. Set `primaryFields` to `event_id` (events) or `id` (deliveries). A message that the sink reads again then overwrites its own document (FR-015). `indexName` also accepts date patterns (`events-%{+yyyy.MM.dd}`), if you want a new index each day ([Elasticsearch sink connector](https://pulsar.apache.org/docs/5.0.x/io-elasticsearch-sink/)).
+The class `TopicSetup` of the service creates each sink with these settings:
 
-These settings are important:
+- `schemaEnable: true`: the sink builds the document from the schema of the message
+- `keyIgnore: true` and `primaryFields`: a message that the sink reads again overwrites its own document (FR-015)
+- `createIndexIfNeeded: false`: only the service creates an index
+- `malformedDocAction: FAIL`: a document that does not fit the mapping stops the sink (FR-040)
+- `processingGuarantees: ATLEAST_ONCE` and a parallelism of 1
+- the user name and the password as sink secrets, not as literal values in the repository (NFR-015)
 
-- `schemaEnable: true`: the sink needs it for JSON schema mapping. Without it, the sink indexes the raw bytes.
-- `keyIgnore: true`: the key comes from the payload and not from the message key.
-- `malformedDocAction: FAIL`: a document that does not fit the strict mapping must stop the sink and must not disappear (FR-040). Raise an alert on the sink status (NFR-020).
-- `bulkEnabled: true` with `bulkActions` of 1,000 to 2,000. Without it, the sink makes one HTTP call for each message, and the sink limits the rate before the broker does.
-- **Install the connector NAR.** The Pulsar 5.0 server images do not include connector archives. `builtin://` means that the connectors directory of the worker holds the archive and the name selects it. Put `pulsar-io-elastic-search-5.0.1.nar` on every worker. Confirm the name with `pulsar-admin sinks available-sinks` (C-004, [Built-in connectors](https://pulsar.apache.org/docs/5.0.x/io-connectors/)).
-- `password` is a `${ES_PASSWORD}` placeholder. The system reads it from the secrets map of the connector (`--secrets` or a secrets provider). It is not a literal value (NFR-015). Give each sink an Elasticsearch user with write permission on the event index and the event delivery index only (FR-094, NFR-016).
-- `processingGuarantees: ATLEAST_ONCE` is sufficient. At-least-once delivery and a fixed `_id` give the effect of one write.
-- A sink does not read a topic of the `regulated` namespace. The regulated topic listener removes the payload from each message and writes the copy, with the same event identity, to the regulated replication topic. The sink of that topic writes the document with the same `_id`. The index never holds a regulated payload.
+**Install the connector NAR** in the connectors directory of each worker (C-004). The Pulsar 5.0 images and releases have no connector archives. The 4.2.5 NAR of the Elasticsearch connector works on Pulsar 5.0.1. The built-in name is `elastic_search`.
 
-Full config: `config/es-sink-events.json`.
+The service creates the sinks at start, so Pulsar needs a functions worker.
 
-### 7.3 Lag, and why it does not matter to a query
+Bulk writes are not configured. Measure the sink rate against NFR-003 and NFR-004, and then decide.
 
-The sink acknowledges its input only after Elasticsearch accepts the write. The index is therefore behind the log by about the `refresh_interval` plus the queue time. This delay is a quality measure and not a risk to correctness:
+### 7.3 Payload in the index
 
-- a query does not read the index, so a late index cannot make a query skip an event;
-- the system needs no watermark, no heartbeat event and no wait for the index. FR-042, FR-043, FR-044, FR-065, FR-066 and FR-067 are removed or rejected;
-- the freshness target is NFR-003 (5 seconds at the 95th percentile);
-- the system gives the delay as a metric (NFR-019);
-- the system raises an alert when a sink stops or a subscription does not move (NFR-020).
+The index keeps the payload, so an Auditor can read an event without a call to the log. An event must hold no personal data (C-016).
 
-A reader of the index must know that the index can be behind the log. The event deliveries and the log give the true state of an event.
+## 8. Operations of the Subscriber (UC-004)
 
-### 7.4 Payload in the index
+The Subscriber registers a listener in its own service. The registration has these parts:
 
-The index keeps the payload in `_source` and does not index it (FR-038). An auditor can read an old event without a call to the log. This copy is for convenience:
-
-- a query never reads the payload from the index. The subscription retrieves it from the log;
-- Pulsar limits the message size, and the service has no large-payload path and no object storage (§4.4);
-- the payload of an event type with the indicator `regulated-payload` never reaches the index, because the regulated topic listener removes it (FR-107).
-
-## 8. The REST interface of the Subscriber (UC-003)
-
-UC-003 is a synchronous request. The Subscriber asks and gets the events in the answer.
-
-| Operation | Purpose |
+| Part | Rule |
 |---|---|
-| Subscribe and receive | The request has the subscriber name, a topic or event types, an age, equality criteria, the number of events wanted and a time limit. The answer has the events in batches of one event type. |
-| Acknowledge | The Subscriber confirms the events that it received. The service acknowledges the messages in the subscription. |
-| Discard | The Subscriber refuses a message. The service acknowledges the message and sets the status DISCARDED. |
-| Fail | The Subscriber reports that it could not process an event. The status is FAILED. The subscription gives the message again with a higher attempt number. |
+| Subscriber name and function | Required |
+| Topic, event types, or both | At least one |
+| Age | Optional. The default is zero: only the events that follow |
+| Correlation identity | Optional |
+| Property criteria | Optional. Operators `==`, `!=`, `<`, `<=`, `>`, `>=`, `matches`. The default is `==` (FR-049) |
+| Expressions | Optional SpEL expressions of at most 1,024 characters (FR-132) |
+| Batch size | Optional. The default is one event |
 
-These rules apply to every operation:
+The Pulsar client pushes the messages to the library (FR-084). The library passes the events that match to the function. The function confirms, discards or fails them. The Subscriber can unregister the listener, and the subscription stays.
 
-- **Plan before execution.** The system checks the request against the plan (UC-003 steps 2 and 3). The system rejects the request with an error that names the fault. These are the faults:
-  - an unknown event type;
-  - an event type that is not on the topic;
-  - event types on more than one topic;
-  - an age that is too long;
-  - a criterion that is not an equality comparison.
-- **Equality only.** An AND condition joins fields and an OR condition joins values of one field (C-011).
-- **The system checks the age and does not shorten it.** The system rejects an age that is longer than the permitted age.
-- **An error never looks like an empty answer** (UC-003 BR-003). The system returns an empty answer only when no event matches before the time limit.
-- **The answer has limits.** The number wanted, the size limit and the time limit apply. The first limit that the system reaches ends the answer.
-- **Own subscriptions only.** A Subscriber receives the events of its own subscriptions (UC-003 BR-009).
-- **Errors** use RFC 9457 Problem Details. The base path and the contract style are not fixed (see §15).
+An error never looks like an empty result. The library rejects these registrations and names the fault:
+
+- an unknown event type
+- event types on more than one topic, or not on the named topic
+- an age that is longer than the permitted age
+- a criterion, expression or batch size that is not valid
+
+### 8.1 Resolution of a query
+
+| Query has | Resolution |
+|---|---|
+| topic only | all event types of that topic |
+| event types only | their topic, which must be one topic |
+| both | each type must be on the topic |
+| neither | rejected |
+
+The permitted age is the largest permitted age of the event types of the query (UC-004 BR-021).
 
 ## 9. The query as a durable subscription
 
-A query is a durable subscription on one topic. The subscription keeps the progress of the query. The design has no history phase, no live phase, no boundary and no watermark. Nothing in the query path reads the index.
+One query is one durable subscription on one topic. The subscription keeps the progress. The design has no history phase, no live phase, no boundary and no watermark.
 
-### 9.1 How a request runs
+### 9.1 How a listener runs
 
 ```
-request(subscriberName, topic or types, age, criteria, wanted, timeLimit):
-    plan = resolve(request)                       # one topic, §5.3
-    check(age <= plan.permittedAge)
-    name = subscriberName + "." + fingerprint(criteria)
-    sub  = find(plan.topic, name)
-    if sub is missing:
-        sub = create(plan.topic, name, brokerCriteria, startAt = now - age on publish time)
+register(subscriberName, query, function, batchSize):
+    topic = resolve(query)                        # one topic, §8.1
+    check(query.age <= permittedAge)
+    name = subscriberName + fingerprint(query)    # the age is not a part
+    if subscription does not exist:
+        create(topic, name, startAt = now - age on publish time)
+        audit(CREATE)
+    else:
+        audit(RE-ESTABLISH)
 
-    while count < wanted and size < sizeLimit and time < timeLimit:
-        message = sub.next()
-        if not passes(message, remainingCriteria):
-            status(message, IGNORED); sub.ack(message); continue
-        result.add(message)
-
-    return batches(result); status(each, DELIVERED)
-    # the Subscriber confirms, then: sub.ack(each)
+    while registered:
+        message = next()
+        if event type is not in the registry:  status(UNKNOWN); ack; continue
+        if not passes(message, criteria):      status(IGNORED); ack; continue
+        result = function(batch)
+        # confirm: ack, DELIVERED
+        # discard: ack, DISCARDED
+        # fail or timeout: FAILED, try again up to the retry limit
 ```
 
-UC-004 uses the same subscription with the same name. The library of the Subscriber reads the subscription with the Pulsar client. The Pulsar client pushes the messages to the library (FR-084). The library calls the registered function with the events that pass, as a Spring listener calls its handler. The push is a requirement of the solution and not of the query service.
+The fingerprint includes the topic, the event types, the correlation identity, the property criteria and the expressions. Their order does not change it. Listeners with one subscriber name and one fingerprint share the subscription.
+
+When the library cannot send the audit record, it removes the subscription that it created (UC-004 A2).
 
 ### 9.2 Where the criteria run
 
 | Criterion | Applied | Status of a message that fails |
 |---|---|---|
-| Event type and property equality that the entry filter supports | On the broker, in the subscription | Never delivered |
-| A criterion the entry filter cannot apply | On retrieval | IGNORED, and the message is acknowledged |
-| A message that the Subscriber or the registered function refuses | By the Subscriber | DISCARDED, and the message is acknowledged |
+| Age | By the position of the subscription, when it is created | Never received |
+| Event type, correlation identity, properties, expressions | By the library on each message | IGNORED, and acknowledged |
+| Refusal by the function | By the Subscriber | DISCARDED, and acknowledged |
 
-An entry filter is a broker plugin. It needs an archive that an operator installs and a restart of the broker. Its properties do not change. A changed query is a new subscription. The filter saves network and CPU. It is not an index.
+An OR condition joins the event types, and the `==` criteria of one property name. An AND condition joins all other criteria and all expressions. A message without the property does not meet the criterion. An ordering operator compares text.
+
+The MVP has no broker entry filter and no criterion on the occurred time. An expression can read the occurred time, but it does not move the start of the window.
+
+An expression comes from the code of the Subscriber and runs in its service. Do not build an expression from input that you do not trust.
 
 ### 9.3 Why this has no gap
 
-The service creates the subscription before it reads any message. The subscription starts at the start of the age. Every later message belongs to the subscription. Three rules give this result:
+- **Subscription first.** The library creates the subscription before it receives a message (FR-061).
+- **Acknowledge after the outcome.** The library acknowledges a message after a confirmation, a discard, an ignore or a move to the dead-letter topic. A crash gives a duplicate and never a gap (FR-069).
+- **Resume.** The library never moves an existing subscription to the newest position (FR-072).
 
-- **Subscription first** (FR-061).
-- **Acknowledge after hand-over.** The system acknowledges a message after the Subscriber has it, or after the system ignores, discards or dead-letters it. A crash gives a duplicate and never a gap (FR-069).
-- **Resume, never create again.** When the subscription exists, the query resumes. The system never moves a subscription to the newest position (FR-072).
+### 9.4 Retry, dead letter and failures
 
-### 9.4 One topic per plan
-
-Two topics have two positions that do not show the same instant. A request for two topics is two requests (FR-102).
+- The event type gives the retry limit and the acknowledgement timeout. A batch uses the shortest timeout of its events.
+- At the retry limit, the message goes to `<topic>:dlq` with the status DEAD_LETTERED. One message does not block the listener.
+- An expression that gives an error is a failed delivery (UC-004 A10).
+- A slow function stops the retrieval until it can take more events. A slow reader does not change the log.
+- When Pulsar does not answer, the library tries again with a delay of 5 s to 60 s. It reports the problem after 5 retries and continues to try (UC-004 BR-016).
 
 ### 9.5 The clock assumption
 
-The age starts at `now − age` on the publish time that the broker recorded. The clocks of the service and the broker must agree within a known small difference (C-012). The age cannot use the occurred time as a position, because a producer can publish an event long after it occurred. The subscription starts at the publish time. The service checks the occurred time on retrieval. The system does not find an event that was published before the window and has an occurred time inside it (UC-003 BR-004).
+The age starts at `now − age` on the publish time. The clocks must agree within a known small difference (C-012).
 
-### 9.6 Consequences
+### 9.6 Subscriptions that stay
 
-- **Restart.** After a restart, the query finds its subscription and continues (FR-071, NFR-012).
-- **Order from the subscription.** The service does not sort. A partitioned topic gives the order of each partition only (UC-003 BR-005, C-010).
-- **One query for each Subscriber.** The age applies at the first use. A later use continues at the next message that the system did not deliver (FR-112).
-- **Visible.** Each message that the system handles has a status on the status topic.
-- **Stale subscriptions.** A Subscriber that never returns, or never unregisters, leaves a subscription. UC-006 removes it after the stale period. A global configuration gives the stale period, and an event type can override it. A subscription with several event types takes the longest period (OQ-150). When the system deletes a stale subscription, it deletes the unacknowledged messages of the subscription. The events stay in the log.
+The MVP does not remove a stale subscription. A subscription with no listener stays until an operator removes it.
+
+Pulsar retention applies to acknowledged messages only. A subscription with no listener therefore keeps its unacknowledged messages, also past the retention of the topic. The operator must watch the backlog of each subscription and the disk use. A backlog quota with `producer_request_hold` can then hold the producers of the topic.
 
 ## 10. Where delivery data lives
 
-The design has no delivery topics, delivery records, sequence numbers or delivery identities. The Subscriber gets the events in the answer of UC-003 and in the call to its registered function in UC-004. The only delivery data is the status on the status topic. The durable subscription holds the position. A Subscriber has no consume permission on the event log (FR-093).
-
-A retry is not a new subscription. The subscription gives the message again with a higher attempt number. The retry limit moves the message to the dead-letter queue (UC-003 A8, UC-004 A3). A global configuration gives the retry limit, and an event type can override it.
-
-### 10.1 Backpressure
-
-A slow Subscriber must not slow the log. UC-003 returns at the time limit. In UC-004, the service stops the retrieval until the registered function can take more events (UC-004 A5). A slow reader does not change the event log.
+The design has no delivery topics and no delivery records for each Subscriber. The function receives the events. The durable subscription holds the position. The status topic holds the event deliveries. All listeners of a topic share its status topic.
 
 ## 11. Delivery status
 
-### 11.1 The status
-
-The system writes one message on `<topic>-status` for each event that it handles and for each attempt. A status is a new message and never a change (entity `EVENT_DELIVERY`):
+The library writes one message on `<topic>:status` for each event that it handles and for each attempt. A status is a new message and never a change (entity `EVENT_DELIVERY`):
 
 | Field | Meaning |
 |---|---|
-| `id` | Unique, UUIDv7, sortable by time |
+| `id` | Unique, UUIDv7 |
 | `event_id`, `status_topic` | The event and the status topic |
-| `subscriber_id`, `subscription` | The Subscriber and the name of the subscription |
-| `status` | DELIVERED, IGNORED, DISCARDED, FAILED, DEAD_LETTERED |
-| `acknowledged`, `attempt`, `reason`, `status_at` | Acknowledged, attempt, reason, status time |
+| `subscriber_id`, `subscription` | The Subscriber and the subscription name |
+| `status` | DELIVERED, IGNORED, DISCARDED, FAILED, DEAD_LETTERED, UNKNOWN |
+| `acknowledged`, `attempt` | The state of the message and the number of the attempt |
+| `reason`, `status_at` | The reason and the time of the status |
 
-All listeners of a topic share its status topic (UC-004 BR-012).
+The system deletes no status message itself. After the retention of the status topic, the index is the only record of an event delivery (FR-113).
 
-### 11.2 Cleanup
+The audit record of a subscription has an `id`, a `timestamp`, a `change-type` (CREATE or RE-ESTABLISH) and the `event-subscription` as JSON (FR-125).
 
-The system deletes the messages of a status topic after the copy to Elasticsearch is confirmed (FR-113). The index of event deliveries holds the history. The system never reads it for state. A status topic therefore holds no second copy of the event deliveries. The status topics cannot recreate the index of event deliveries after a cleanup, and the system does not rebuild an index (UC-008 BR-007, OQ-166).
+## 12. Operation
 
-### 11.3 What to alert on
+### 12.1 Index status and capacity (UC-008)
 
-- The sink runs and the subscription does not move. The index refuses documents (NFR-020).
-- The index delay of a topic grows (NFR-019).
-- The FAILED count or the DEAD_LETTERED count of one Subscriber grows.
-- A subscription has a backlog and no reader. This is a stale subscription for UC-006.
-- A status event fails after a topic migration (UC-005 A7).
+The service keeps in memory the last 2 messages of each topic. A request or the periodic job reads them and asks the index for each one (FR-126). A message that is not in the index is pending for 5 seconds, and then a problem.
 
-## 12. Guarantees and failure modes
+The check gives the ingestion time of each topic: the time from the publish time to `ingested_at` (FR-129). It also estimates when the index data exceeds the configured amount (NFR-008). The check changes no sink, topic or index.
+
+| Value | Default |
+|---|---|
+| Period of the job | 1 hour |
+| Amount of index data | 100 GB |
+| Alarm period of the capacity | 30 days |
+
+### 12.2 Observability
+
+The service and the library use Micrometer with OpenTelemetry (C-020, ADR-001). Each operation of a use case publishes a record with a timestamp, a duration and an outcome (FR-128). The outcome is SUCCESS, FAILED or INVALID_INPUT.
+
+### 12.3 What to alert on
+
+| Signal | Source | Requirement |
+|---|---|---|
+| A sink stops, or its subscription does not move, for 2 minutes | External monitoring | NFR-020 |
+| The index delay of a topic grows | Metric at each run of the job, not each minute | NFR-019 |
+| The index capacity is below the alarm period | ALERT observation of UC-008 | NFR-008 |
+| The delivery failure rate of one Subscriber is above 1% over 5 minutes | Observability records of the library | NFR-021 |
+| A query that must match reports no match for 10 minutes | Monitoring | NFR-022 |
+| The backlog of a subscription grows and it has no listener | External monitoring | §9.6 |
+
+### 12.4 Failure modes
 
 | Scenario | Behaviour |
 |---|---|
-| Query service restarts during UC-004 | The subscription resumes at the stored position |
-| Subscriber does not confirm (UC-003) | The system does not acknowledge the message. The subscription gives it again with a higher attempt number. The retry limit sends it to the dead-letter queue |
-| Elasticsearch is down | The log accepts events during an outage of 1 hour (NFR-009). The status topics keep their messages. The copy continues when the index accepts documents |
-| Index lost | The system does not rebuild an index from the log. The management of the data in Elasticsearch, such as a restore from a backup, is outside the system (UC-008 BR-007) |
-| Log full | The producer waits up to `spring.pulsar.producer.send-timeout` and then gets an error. The system never discards an event (FR-006) |
-| Registry cannot be read at start | The service does not start (UC-001 A13) |
-| Registry is read-only | The system rejects a change (UC-001 A11) |
-| Poison event | The retry limit sends it to the dead-letter queue. The subscription continues |
-| Unauthorized producer | The service rejects the event (UC-002 A8) |
+| Service of the Subscriber restarts | The listener registers again and continues within 60 seconds (NFR-012) |
+| Function does not confirm | FAILED, then a retry, then the dead-letter topic |
+| Elasticsearch is down | The log accepts events during an outage of 1 hour (NFR-009). The sinks continue later |
+| Elasticsearch is down at the start of the service | The service does not start (UC-001 A5) |
+| Index lost | The system does not rebuild it |
+| Log full | The producer waits up to the send timeout and then gets an error |
+| Registry is not valid | The service does not start |
 
-Exactly-once delivery is out of scope (C-009). The design gives at-least-once delivery. The Subscriber uses the event identity to drop a repeated event.
+### 12.5 Targets and scale
 
-## 13. Scaling
+| Target | Value | Requirement |
+|---|---|---|
+| Time from a matching event to the function | 2 s at the 95th percentile | NFR-002 |
+| Time from an event to the index | 5 s at the 95th percentile | NFR-003 |
+| Ingest rate of one topic | 5,000 events per second for 1 hour | NFR-004 |
+| Live queries of one instance | 1,000 | NFR-006 |
+| Topics of one namespace | 5,000 topics and 5,000 status topics | NFR-007 |
+| Query availability | 99.9% of each month | NFR-010 |
 
-- **One subscription for each query.** The broker does the fan-out. Watch the number of subscriptions of each topic and of each broker. UC-006 keeps the number low when it removes stale subscriptions.
-- **Entry filters** reject entries on the broker. They need an archive that an operator installs and a restart. They are not an index.
-- **A router for many standing queries** is a later step. One reader for each topic evaluates an index of predicates in memory. This design does not need it yet.
-- **Namespaces** divide the data by tenant. The `regulated` namespace is separate. It has its own retention and its own copy component.
+Each topic of an event type also has a status topic, a dead-letter topic and two sinks. Measure the cost of the sinks before the number of topics grows.
 
-## 14. Alternatives considered
+## 13. Alternatives considered
 
 | Alternative | Why not |
 |---|---|
-| Read the history from Elasticsearch and hand over to a live subscription | It needs a boundary and a watermark, and it has two sources for one answer. OQ-079 and C-018 reject it |
-| A topic for each Subscriber (delivery topic) | It gives a second copy of each event, with its own retention and permissions. OQ-084 rejects it |
-| The service sorts the window | It needs a buffer with no limit. OQ-082 rejects it |
-| Heartbeat events to move a watermark | The design has no watermark (FR-042 is removed) |
-| A gateway for push | The service has no responsibility for push. The library receives the push through the Pulsar client (FR-084) |
-| Object storage and offload | The system does not need them (FR-010 is rejected, OQ-060) |
-| Compacted event-registry topic | The registry is a database or a file. The system keeps it in memory (FR-029) |
+| Read the history from Elasticsearch and hand over to a live subscription | It needs a boundary and a watermark, and it has two sources for one answer (C-018) |
+| A delivery topic for each Subscriber | It makes a second copy of each event, with its own retention and permissions |
+| A broker entry filter | An operator must install an archive and restart the broker. The library checks the criteria (FR-109) |
+| The service sorts the window | It needs a buffer with no limit |
+| A gateway for push | The Pulsar client pushes to the library (FR-084) |
+| Object storage and offload | The system does not need them (FR-010) |
 | Pulsar SQL or Trino over BookKeeper | It scans all data, needs a separate deployment and has high latency |
 | Kafka | It has no built-in property map and no Elasticsearch sink of the same kind |
 
+## 14. Deferred after the MVP
+
+A design rule or a use case rule for a deferred function does not apply to the MVP.
+
+| Function | Requirements | What the MVP does instead | Design direction |
+|---|---|---|---|
+| Synchronous subscriber (UC-003) | FR-053, NFR-001 | The library of UC-004 is the only way to receive events | REST operations to subscribe and receive, acknowledge, discard and fail, on the same durable subscription |
+| Topic migration (UC-005) | FR-105 | A new release names the new topic (§5.6) | A new registry version moves the type. The events stay on the old topic |
+| Stale subscriptions (UC-006) | FR-114, FR-115, FR-117; change types TIMEOUT and DELETE of FR-125 | The operator removes a subscription (§9.6) | A global stale period that an event type can override. The removal deletes the unacknowledged position, not the events |
+| Run-time changes of event types | FR-024, FR-025, FR-030, FR-032, FR-034, FR-120, FR-124 | One entry with the version 1. A change needs a new release | Versions with valid periods, retirement, a status event and an audit index for each change |
+| Database registry and event type log | FR-118, FR-130 | The application resource | A database of the active profile. A file is applied one time, by its fingerprint |
+| Name verification | FR-096 | The system accepts the names as given | Verify the name of each producer and Subscriber against its login |
+| Regulated event types | FR-106, FR-107, FR-116 | The indicator `regulated-payload` makes an entry not valid | A `regulated` namespace. A listener removes the payload before the copy to the index |
+
 ## 15. Open points
 
-`docs/open_questions.md` holds the questions of the specification. The design still needs answers to these points:
+`docs/open_questions.md` holds the questions of the specification. The design also needs answers to these points:
 
-1. **How does the library of UC-004 read without consume permission on the event log?** OQ-164 resolves this. FR-093 gives a Subscriber permission on its own durable subscription only. FR-084 says that the library uses the Pulsar client to receive the pushed messages.
-2. **Contract of the REST interface.** The base path and the error format are not fixed (OQ-040). OQ-165 gives the operations of UC-003.
-3. **Subscription cost.** Measure 2,000 subscriptions on one topic. Measure the broker memory, the cursor persistence and the `topics stats` latency.
-4. **Entry filter coverage.** Measure which criteria the entry filter applies. Measure how many messages the service marks IGNORED.
-5. **Status topic and index.** Confirm that the sink acknowledges a message only after Elasticsearch accepts it. The cleanup of FR-113 needs this.
-6. **Shared topics.** Find how often event types with different retention share a topic. When this is frequent, the rule of the largest override has a real cost.
+1. **REST contract.** The base path and the error format are not fixed (`docs/architecture/stack.md`).
+2. **Subscription cost.** Measure 1,000 subscriptions on one topic: broker memory, cursor persistence and `topics stats` latency.
+3. **IGNORED volume.** Measure the number of IGNORED statuses for a selective query. Each one is a message and an index document.
+4. **Stale subscriptions.** Decide how the operator finds and removes them until UC-006 exists.
+5. **Shared topics.** Find how often event types with different retention share a topic.
+6. **Sink count.** Measure the memory of the functions worker for two sinks for each topic.
 
 ## Sources
 
 - [Apache Pulsar: Message retention and expiry](https://pulsar.apache.org/docs/5.0.x/cookbooks-retention-expiry/)
-- [Apache Pulsar: Readers (client concepts)](https://pulsar.apache.org/docs/client-libraries/readers/)
-- [Apache Pulsar: ReaderBuilder API](https://pulsar.apache.org/api/client/5.0.x/org/apache/pulsar/client/api/ReaderBuilder.html)
-- [Apache Pulsar: Consumer.seek API](https://pulsar.apache.org/api/client/5.0.x/org/apache/pulsar/client/api/Consumer)
-- [Apache Pulsar: pulsar-admin reference (retention, reset-cursor)](https://pulsar.apache.org/docs/5.0.x/reference-pulsar-admin/)
+- [Apache Pulsar: Messaging concepts](https://pulsar.apache.org/docs/5.0.x/concepts-messaging/)
 - [Apache Pulsar: Elasticsearch sink connector](https://pulsar.apache.org/docs/5.0.x/io-elasticsearch-sink/)
-- [Apache Pulsar: Topics admin API (getMessagesById, getMessageIdByTimestamp)](https://pulsar.apache.org/api/admin/5.0.x/org/apache/pulsar/client/admin/Topics.html)
-- [Apache Pulsar: Pulsar plugin development (entry filters)](https://pulsar.apache.org/docs/5.0.x/develop-plugin/)
-- [Apache Pulsar: ConsumerBuilder.subscriptionProperties](https://pulsar.apache.org/api/client/5.0.x/org/apache/pulsar/client/api/ConsumerBuilder.html)
-- [Apache Pulsar: Manage topics (inactive deletion, truncate)](https://pulsar.apache.org/docs/5.0.x/admin-api-topics/)
-- [Apache Pulsar: Messaging concepts (properties, keys, sequence IDs)](https://pulsar.apache.org/docs/next/concepts-messaging/)
-- [Apache Pulsar: MessageId API](https://pulsar.apache.org/api/client/5.0.x/org/apache/pulsar/client/api/MessageId.html)
-- [Apache Pulsar: Topics, topic compaction concepts](https://pulsar.apache.org/docs/5.0.x/concepts-topic-compaction/)
-- [Apache Pulsar: Scalable topics](https://pulsar.apache.org/docs/5.0.x/concepts-scalable-topics/)
-- [Apache Pulsar: Topic compaction cookbook](https://pulsar.apache.org/docs/5.0.x/cookbooks-compaction/)
 - [Apache Pulsar: Built-in connectors](https://pulsar.apache.org/docs/5.0.x/io-connectors/)
+- [Apache Pulsar: Manage topics](https://pulsar.apache.org/docs/5.0.x/admin-api-topics/)
 - [Apache Pulsar: Managing permissions](https://pulsar.apache.org/docs/next/admin-api-permissions/)
-- [Apache Pulsar: Connector admin CLI (`--subs-name`)](https://pulsar.apache.org/docs/4.1.x/io-cli/)
-- [Apache Pulsar: Pulsar SQL overview](https://pulsar.apache.org/docs/3.1.x/sql-overview/)
-- [Apache Pulsar: Downloads and supported versions](https://pulsar.apache.org/download/)
+- [Apache Pulsar: MessageId API](https://pulsar.apache.org/api/client/5.0.x/org/apache/pulsar/client/api/MessageId.html)
