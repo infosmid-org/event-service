@@ -1,0 +1,9 @@
+[
+  { "name": "ci.artifact.publish", "owner": "mentor" },
+  { "name": "github.webhook.push", "owner": "mentor" },
+  { "name": "github.webhook.commit_comment", "owner": "mentor" },
+  { "name": "github.webhook.pull_request", "owner": "mentor" },
+  { "name": "github.webhook.pull_request_review", "owner": "mentor" },
+  { "name": "github.webhook.pull_request_review_comment", "owner": "mentor" },
+  { "name": "cd.deployment.completed", "owner": "mentor" }
+]
