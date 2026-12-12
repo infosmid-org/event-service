@@ -106,3 +106,14 @@ Use the use case ID (`UC-XXX`) and the business rule ID (`BR-XXX`) to find the c
 
 If a changelog files was never committed to source control it can be updated instead of creating separate changes.
 
+## 6. Name the tests that use Testcontainers `*IT`
+
+A test that uses Testcontainers is an integration test. This includes indirect use, for example with
+`@Import(TestcontainersConfiguration.class)`.
+
+1. End the name of each integration test class with `IT`.
+2. Do not end the name of such a class with `Test` or `Tests`. Maven Surefire then runs it as a unit test.
+3. This rule replaces the class names of the test skills. For example, write `UC001<Name>ApiIT` or `UC001<Name>ServiceIT`.
+4. Run the integration tests with `./mvnw verify`. Maven Failsafe runs them.
+5. Make sure that the `pom.xml` of the module declares `maven-failsafe-plugin`.
+

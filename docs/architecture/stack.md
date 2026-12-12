@@ -34,6 +34,14 @@ layer's tests run in process and exercise every layer below it, so `/use-case-te
 above it and writes no tests of their own for the layers below unless a run names them
 (`/use-case-test UC-001 persistence`).
 
+**Testcontainers:** A test that uses Testcontainers is an integration test. This includes indirect use, for example through `TestcontainersConfiguration`.
+
+- End the name of the test class with `IT`, for example `UC001<Name>ApiIT` or `UC001<Name>ServiceIT`.
+- Do not end the name with `Test` or `Tests`, because Maven Surefire then runs the class as a unit test.
+- This rule replaces the class names of the test skills and of the Markers table.
+- Maven Failsafe runs the class in `./mvnw verify`.
+- Make sure that the `pom.xml` of the module declares `maven-failsafe-plugin`. At this time, only `client` and `service` declare it.
+
 ## Event registry
 
 The MVP has one registry implementation. The service and the library each load the event types from an application resource at start. Each keeps them in memory, and a publish or a listener reads memory only (FR-029).
@@ -99,3 +107,11 @@ reference and corrects them. Do not edit the rows by hand; rerun the layer skill
 | Layer | Skill | Kind | Marker to grep for |
 |-------|-------|------|--------------------|
 | All   | –     | Code | `// UC-XXX BR-YYY:` directly above the method, query condition, or validator that enforces the rule |
+| Service | spring-service | Code | `// UC-XXX BR-YYY:` directly above the service method or guard clause that enforces the rule         |
+| Service | spring-service | Code | `UC-XXX` in the Javadoc of the public service method that realizes a step or an alternative flow     |
+| Service | spring-service | Name | `<Entity>Service` classes annotated `@Service`; domain exceptions `<Reason>Exception`                 |
+| API   | spring-rest | Code | `UC-XXX` in the Javadoc of the `@RestController` handler method that realizes a step or an alternative flow |
+| API   | spring-rest | Code | `// UC-XXX BR-YYY:` directly above a request DTO constraint that repeats a rule the service enforces        |
+| API   | spring-rest | Name | `<Entity>Controller` classes annotated `@RestController`; `<Entity>Request` / `<Entity>Response` records     |
+| API   | spring-rest-test | Test | `@UseCase(id = "UC-XXX", scenario = "…", businessRules = {"BR-YYY"}, requirements = {"NFR-XXX"})` on every API test method     |
+| API   | spring-rest-test | Name | `UC<id><Name>ApiTest`, or `UC<id><Name>ApiIT` for live-server tests run by Failsafe                |
