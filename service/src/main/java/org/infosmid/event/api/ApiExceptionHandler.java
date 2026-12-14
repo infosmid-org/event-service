@@ -2,9 +2,10 @@ package org.infosmid.event.api;
 
 import java.net.URI;
 
-import org.infosmid.event.service.EventNotConfirmedException;
-import org.infosmid.event.service.EventRejectedException;
-import org.infosmid.event.service.NotEventOwnerException;
+import org.infosmid.event.model.EventNotConfirmedException;
+import org.infosmid.event.model.EventTypeNotFoundException;
+import org.infosmid.event.model.EventRejectedException;
+import org.infosmid.event.model.NotEventOwnerException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -18,6 +19,12 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     @ExceptionHandler(EventRejectedException.class)
     ProblemDetail rejected(EventRejectedException e) {
         return problem(HttpStatus.BAD_REQUEST, e);
+    }
+
+    // UC-001 A9: The registry holds no such event type or version.
+    @ExceptionHandler(EventTypeNotFoundException.class)
+    ProblemDetail notFound(EventTypeNotFoundException e) {
+        return problem(HttpStatus.NOT_FOUND, e);
     }
 
     // UC-002 BR-012: A producer that is not the owner gets the status code 403.
