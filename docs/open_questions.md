@@ -3567,57 +3567,65 @@ BR-007 requires TLS for each connection. Local runs and tests use plain connecti
 **Element:** UC-002 step 1  
 **Raised by:** /use-case-implement, 2026-12-11  
 **Blocking:** No  
-**Status:** Answered  
+**Status:** Resolved  
 
 The specification names a request parameter for the producer and an event with fields. It does not give the form of the request. Readings: (a) a JSON body that holds the whole event; (b) the body is the payload, and request parameters give the other values.
 
 **Answer:** The request is a POST. The body is the payload. The request parameters `producer`, `event-type` and `correlation-id` give those values. All other request parameters are properties.  
 **Answered by:** Corneil du Plessis, 2026-12-11  
+**Resolved in:** UC-002 step 1, UC-002 BR-018  
 
 ## OQ-331: Does the system still compare two producer names?
 
 **Element:** UC-002 BR-016  
 **Raised by:** /use-case-implement, 2026-12-11  
 **Blocking:** No  
-**Status:** Answered  
+**Status:** Resolved  
 
 BR-016, A2 and A10 name a field `producer` of the event and a request parameter. With the request form of OQ-330, a request gives one producer name only. So A10 cannot occur.
 
 **Answer:** The request parameter `producer` is the only producer name. This follows from the answer to OQ-330.  
 **Answered by:** Corneil du Plessis, 2026-12-11  
+**Resolved in:** UC-002 BR-016, UC-002 A2  
 
 ## OQ-332: How does the system read an occurred time without a time zone?
 
 **Element:** UC-002 BR-002  
 **Raised by:** /use-case-implement, 2026-12-11  
 **Blocking:** No  
-**Status:** Answered  
+**Status:** Resolved  
 
 An ISO 8601 date and time can have no zone. Readings: (a) the system rejects it; (b) the system reads it as UTC.
 
 **Answer:** The system reads it as UTC.  
 **Answered by:** Corneil du Plessis, 2026-12-11  
+**Resolved in:** UC-002 BR-002  
 
 ## OQ-333: What does the system do with an empty correlation identity?
 
 **Element:** UC-002 A12  
 **Raised by:** /use-case-implement, 2026-12-11  
 **Blocking:** No  
-**Status:** Answered  
+**Status:** Resolved  
 
 The specification does not name an empty or blank correlation identity. Readings: (a) the system rejects it; (b) the system treats it as not given.
 
 **Answer:** The system rejects it and names the field.  
 **Answered by:** Corneil du Plessis, 2026-12-11  
+**Resolved in:** UC-002 BR-002, UC-002 A12  
 
 ## OQ-334: What does the system do with a parameter that a request gives two times?
 
 **Element:** UC-002 A3  
 **Raised by:** /use-case-implement, 2026-12-11  
 **Blocking:** No  
-**Status:** Open  
+**Status:** Resolved  
 
 With the request form of OQ-330, each parameter value is a string. A request can give one property two times. Readings: (a) the system rejects it with A3; (b) the system joins the values; (c) the system uses one of the values. The code follows reading (a). Confirm or change it.
+
+**Answer:** A request parameter that occurs twice is seen as a list. If it is one of the known values like correlation-id then multiple values is an error. if it is to become a property then the property values becomes a comma separated string.  
+**Answered by:** Corneil du Plessis, 2026-12-14  
+**Resolved in:** UC-002 BR-003, UC-002 BR-018, UC-002 A12  
 
 ## OQ-335: Where can the system read a schema from, and what happens when it cannot?
 
@@ -3644,3 +3652,171 @@ Readings: (a) a string is a URI and an object is a schema; (b) a string is first
 **Answer:** An object is a JSON Schema. A string is tried as a URI. A string that is not a URI is parsed as the text of a JSON Schema.  
 **Answered by:** Corneil du Plessis, 2026-12-12  
 **Resolved in:** UC-001 BR-019  
+
+## OQ-337: How does the system join the values of a property that contain a comma?
+
+**Element:** UC-002 BR-003  
+**Raised by:** /use-case-spec, 2026-12-14  
+**Blocking:** No  
+**Status:** Resolved  
+**Assumed:** The system joins the values in the order of the request, with a comma and no space. It does not escape a comma in a value.  
+
+A request can give a property two times or more (OQ-334). A value can contain a comma. Then a subscriber cannot separate the values again. Readings: (a) the system does not escape a comma; (b) the system escapes a comma in a value; (c) the system rejects a value with a comma when the property occurs two times or more.
+
+**Answer:** The system rejects the event with A12 and names the property, when a property occurs two times or more and one of its values contains a comma.  
+**Answered by:** Corneil du Plessis, 2026-12-14  
+**Resolved in:** UC-002 BR-003, UC-002 A12  
+
+## OQ-338: Which outcome does the observability record get for an unknown event type or version?
+
+**Element:** UC-001 A9  
+**Raised by:** /use-case-spec, 2026-12-14  
+**Blocking:** No  
+**Status:** Resolved  
+**Assumed:** The outcome is INVALID_INPUT.  
+
+A request can name an event type or a version that the registry does not hold. BR-018 has no outcome for a result that is not found. Readings: (a) INVALID_INPUT; (b) SUCCESS, because the system ends normally; (c) a new outcome NOT_FOUND.
+
+**Answer:** Confirmed  
+**Answered by:** Corneil du Plessis, 2026-12-14  
+**Resolved in:** UC-001 A9, UC-001 BR-018  
+
+## OQ-339: What does the system do with a value of schema or versions that it does not know?
+
+**Element:** UC-001 BR-024  
+**Raised by:** /use-case-spec, 2026-12-14  
+**Blocking:** No  
+**Status:** Resolved  
+**Assumed:** A value of `schema` other than `true`, or of `versions` other than `all`, has no effect.  
+
+A request can give `schema=false`, `schema=yes` or `versions=latest`. Readings: (a) the value has no effect; (b) the system rejects the request as input that is not valid.
+
+**Answer:** schema=false results in response that doesn't include schema.  
+versions with value other than all should be rejected with invalid input.  
+**Answered by:** Corneil du Plessis, 2026-12-14  
+**Resolved in:** UC-001 BR-024, UC-001 A10  
+
+## OQ-340: In which form does the response give a period?
+
+**Element:** UC-001 BR-024  
+**Raised by:** /use-case-spec, 2026-12-14  
+**Blocking:** No  
+**Status:** Resolved  
+**Assumed:** The response gives the retention, the maximum age and the acknowledgement timeout as ISO 8601 durations, as the application resource does (BR-019).  
+
+Readings: (a) ISO 8601 durations, for example `P30D`; (b) a number of seconds; (c) a number of milliseconds.
+
+**Answer:** Confirmed  
+**Answered by:** Corneil du Plessis, 2026-12-14  
+**Resolved in:** UC-001 BR-024  
+
+## OQ-341: What does the response give for the schema of an event type without a schema?
+
+**Element:** UC-001 BR-024  
+**Raised by:** /use-case-spec, 2026-12-14  
+**Blocking:** No  
+**Status:** Resolved  
+**Assumed:** When the request has `schema=true` and the event type has no schema, the response has no schema.  
+
+Readings: (a) the response has no property `schema`; (b) the response has the property `schema` with the value null.
+
+**Answer:** The event-type response schema will be null unless schema is true and the schema is present in the registry. The event-type response should not render null values.  
+**Answered by:** Corneil du Plessis, 2026-12-14  
+**Resolved in:** UC-001 BR-024  
+
+## OQ-342: What does the system do with a value of schema other than true or false?
+
+**Element:** UC-001 BR-024  
+**Raised by:** /use-case-spec, 2026-12-14  
+**Blocking:** No  
+**Status:** Resolved  
+**Assumed:** A value of `schema` other than `true` or `false` has the same effect as `schema=false`. The response has no schema.  
+
+The answer to OQ-339 decides `schema=false` and a value of `versions` other than `all`. It does not decide a value such as `schema=yes`. Readings: (a) the value has the same effect as `schema=false`; (b) the system rejects the request as input that is not valid (A10), as for `versions`.
+
+**Answer:** A value that cannot be converted to a boolean will result in a failure  
+**Answered by:** Corneil du Plessis, 2026-12-14  
+**Resolved in:** UC-001 BR-024, UC-001 A10  
+
+## OQ-350: Does the system reject a request parameter with a percent code that is not valid before the checks of BR-016?
+
+**Element:** UC-002 BR-016  
+**Raised by:** /use-case-spec, 2026-12-14  
+**Blocking:** No  
+**Status:** Resolved  
+**Assumed:** The system rejects the request with A12 while it reads the request parameters, before the first check of BR-016.  
+
+A coverage audit found that the code rejects such a request before the check order of BR-016. The specification did not state it. Readings: (a) the system rejects it with A12 before the checks; (b) the system rejects it with A12 at the check of the form of a field; (c) the system reads the parameter as plain text.
+
+**Answer:** Confirmed  
+**Answered by:** Corneil du Plessis, 2026-12-14  
+**Resolved in:** UC-002 BR-016, UC-002 A12  
+
+## OQ-351: Does the year of an occurred time have to be from 0 to 9999?
+
+**Element:** UC-002 BR-002  
+**Raised by:** /use-case-spec, 2026-12-14  
+**Blocking:** No  
+**Status:** Resolved  
+**Assumed:** The year of an occurred time is from 0 to 9999. The system rejects a different year with A12, because the event index accepts a year of four digits only.  
+
+A coverage audit found that the code rejects an occurred time with a year outside this range. ISO 8601 permits a longer year. Readings: (a) the system rejects the event with A12; (b) the system accepts the event, and the event index does not hold it.
+
+**Answer:** Confirmed  
+**Answered by:** Corneil du Plessis, 2026-12-14  
+**Resolved in:** UC-002 BR-002, UC-002 A12  
+
+## OQ-352: Is a payload with a JSON member name that occurs two times not valid?
+
+**Element:** UC-002 BR-017  
+**Raised by:** /use-case-spec, 2026-12-14  
+**Blocking:** No  
+**Status:** Resolved  
+**Assumed:** A payload that gives a member name two times in one JSON object is not valid. The system rejects the event with A11, because the event index refuses such a document.  
+
+A coverage audit found that the code rejects such a payload. The specification did not state it. Readings: (a) the system rejects the event with A11; (b) the system accepts the event, and the event index does not hold it.
+
+**Answer:** Confirmed  
+**Answered by:** Corneil du Plessis, 2026-12-14  
+**Resolved in:** UC-002 BR-017, UC-002 A11  
+
+## OQ-353: Does the topic of an event type hold the full name or the short name?
+
+**Element:** Entity: EVENT_TYPE.topic  
+**Raised by:** /use-case-spec, 2026-12-14  
+**Blocking:** No  
+**Status:** Resolved  
+
+The attribute table says the topic is the full name, including its namespace. UC-001 BR-004 and BR-024 now say that the registry, the application resource and the response keep the short name. The system adds the tenant and the namespace only when it gives a topic to Pulsar.
+
+**Answer:** The topic in the JSON and in the event type response stays without the namespace. The system adds the namespace from the global configuration only when it gives the topic to Pulsar.  
+**Answered by:** Corneil du Plessis, 2026-12-14  
+**Resolved in:** Entity: EVENT_TYPE.topic, UC-001 BR-004  
+
+## OQ-354: Are `version` and `versions=all` valid together on one event type?
+
+**Element:** UC-001 BR-024  
+**Raised by:** /use-case-spec, 2026-12-14  
+**Blocking:** No  
+**Status:** Resolved  
+**Assumed:** The request is not valid (A10), because one request cannot ask for one version and for all versions.  
+
+The user said that `versions=all` also works for the request for one event type. The specification already had `version` to select one version. Readings: (a) not valid together; (b) `versions=all` wins; (c) `version` wins.
+
+**Answer:** Confirmed  
+**Answered by:** Corneil du Plessis, 2026-12-14  
+**Resolved in:** UC-001 A10, UC-001 BR-024  
+
+## OQ-355: Is a request parameter for a field that the system sets rejected?
+
+**Element:** UC-002 BR-018  
+**Raised by:** /use-case-spec, 2026-12-14  
+**Blocking:** No  
+**Status:** Resolved  
+**Assumed:** A request parameter `event-id`, `event-version`, `published-at`, `ingested-at`, `properties` or `payload` is not valid (A4). Two parameters that give the same property name after the conversion to lower camel case are one property, and the values join with commas (BR-003).  
+
+The user said that a request parameter with the kebab case name of an event field is that field, and that each other parameter becomes a property in lower camel case. Some fields cannot come from the producer. Readings: (a) reject the parameter; (b) ignore it; (c) treat it as a property.
+
+**Answer:** Confirmed  
+**Answered by:** Corneil du Plessis, 2026-12-14  
+**Resolved in:** UC-002 BR-018, UC-002 A4  

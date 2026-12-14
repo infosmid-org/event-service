@@ -9,10 +9,10 @@
 **Trigger:** The application starts with the event types of the application resource  
 **Status:** Approved  
 
-**Requirements:** [FR-002, FR-009, FR-015, FR-022, FR-023, FR-026, FR-027, FR-028, FR-029, FR-031, FR-036, FR-037, FR-038, FR-039, FR-082, FR-094, FR-095, FR-104, FR-119, FR-121, FR-122, FR-123, FR-127, FR-128, FR-131, FR-133, NFR-014, NFR-016, C-005, C-006, C-013, C-019, C-020](../requirements.md)  
+**Requirements:** [FR-002, FR-009, FR-015, FR-022, FR-023, FR-026, FR-027, FR-028, FR-029, FR-031, FR-036, FR-037, FR-038, FR-039, FR-082, FR-094, FR-095, FR-104, FR-119, FR-120, FR-121, FR-122, FR-123, FR-127, FR-128, FR-131, FR-133, NFR-014, NFR-016, C-005, C-006, C-013, C-019, C-020](../requirements.md)  
 **Layers:** API
 
-The API gives the list of event types. The service layer below it also loads the registry and creates the topics at start.
+The API gives the list of event types and each event type. The service layer below it also loads the registry and creates the topics at start.
 
 ## Preconditions
 
@@ -24,14 +24,14 @@ The API gives the list of event types. The service layer below it also loads the
 
 1. The application starts with the application resource of its release.
 2. System loads the event types from the resource into memory, each with the version 1.
-3. System checks the name, the owner, the topic, the override values, the schema and the prefix of each event type (BR-004, BR-014, BR-015, BR-019). It reads each schema that an entry gives as a URI, and it keeps the parsed schemas in a map by event type.
+3. System checks the name, the owner, the topic, the override values, the schema and the prefix of each event type (BR-004, BR-014, BR-015, BR-019). It reads each schema that an entry gives as a URI, and the registry keeps the parsed schema of each event type that has a schema.
 4. System checks the retention and the maximum age of each event type, and applies the global values (BR-002, BR-012).
 5. System determines the topic of each event type (BR-004).
 6. When all event types are valid, system creates each missing index, topic, status topic, dead-letter topic and sink (BR-007, BR-022).
 7. System raises the retention of an existing topic when its value is longer (BR-010).
 8. System creates the audit topic of the subscriptions and its sink, when they do not exist (BR-020).
 9. Event Owner asks for the list of event types.
-10. System shows each event type with its version, its topic and its owner (BR-013).
+10. System shows the latest version of each event type with its values in force, without the schema (BR-013, BR-024).
 
 ## Alternative Flows
 
@@ -80,19 +80,54 @@ The API gives the list of event types. The service layer below it also loads the
 2. System publishes the observability record with the outcome FAILED (BR-018).
 3. Use case ends.
 
+### A7: Event Owner Asks for All Versions
+
+**Trigger:** The request for the list asks for all versions (step 9)  
+**Flow:**
+
+1. System shows each version of each event type with its values in force, without the schema (BR-024).
+2. Use case ends.
+
+### A8: Event Owner Asks for One Event Type
+
+**Trigger:** Event Owner asks for one event type by its name, optionally with a version, with all versions and with the schema (step 9)  
+**Flow:**
+
+1. System shows the latest version of the event type, the version that the request names, or each version when the request asks for all versions, with the values in force (BR-024).
+2. System adds the schema as a JSON object to each version shown when the request asks for the schema (BR-024).
+3. Use case ends.
+
+### A9: Event Type or Version Is Unknown
+
+**Trigger:** The registry holds no event type with the name, or no version with the number, that the request gives (step 9)  
+**Flow:**
+
+1. System reports that it does not find the event type, and names the event type and the version.
+2. System publishes the observability record with the outcome INVALID_INPUT (BR-018).
+3. Use case ends.
+
+### A10: Request Parameter Is Not Valid
+
+**Trigger:** The version of the request is not a whole number of 1 or more, the request gives `version` and `versions` together, the value of `versions` is not `all`, or the value of `schema` is not `true` or `false` (step 9)  
+**Flow:**
+
+1. System rejects the request as input that is not valid, and names the parameter and its value (BR-024).
+2. System publishes the observability record with the outcome INVALID_INPUT (BR-018).
+3. Use case ends.
+
 ## Postconditions
 
 ### Success Postconditions
 
 - The registry in memory holds each event type of the application resource, with the version 1
-- The system holds the parsed schema of each event type that has a schema, in a map by event type
+- The registry holds the parsed schema of each event type that has a schema
 - The topic, the status topic and the dead-letter topic of each event type exist
 - Each topic and each status topic has a sink
 - The ingest pipeline of Elasticsearch is configured
 - The event index, the event delivery index and the subscription change index exist, each with a strict mapping
 - The audit topic of the subscriptions exists and has a sink
 - Producers and the query service resolve each event type to its topic
-- Event Owner has the list of the event types
+- Event Owner has the list of the event types, or the event type that the request names
 - The system has published the observability records of the start and of the request
 
 ### Failure Postconditions
@@ -117,7 +152,7 @@ Deferred after the MVP. A change never edits a registry entry. Each change is a 
 
 ### BR-004: Default Topic
 
-When an entry names no topic, the event type name is the topic. An entry that names a topic gives a short name, without a tenant and a namespace. A topic name has the same form as an event type name (BR-015). Each topic of an event type is in the event log namespace.
+When an entry names no topic, the event type name is the topic. An entry that names a topic gives a short name, without a tenant and a namespace. A topic name has the same form as an event type name (BR-015). The registry keeps the topic as this short name, also in the application resource and in the response of a request (BR-024). The system adds the tenant and the namespace only when it gives a topic to Pulsar. It takes them from the global configuration of the event log namespace (BR-023). Each topic of an event type is in the event log namespace.
 
 ### BR-005: Valid Periods Are Set by the System
 
@@ -168,7 +203,7 @@ An event type can override these global values:
 
 ### BR-013: Reading the Registry
 
-The API gives the list of event types. No operation of the API changes an event type. A request for the list changes nothing.
+The API gives the list of event types and each event type (BR-024). No operation of the API changes an event type. A request for the list or for one event type changes nothing.
 
 ### BR-014: Owner
 
@@ -188,7 +223,7 @@ Deferred after the MVP. The write of the registry entry, the status event and th
 
 ### BR-018: Observability Record
 
-Each start and each request for the list publishes one observability record (FR-128). The record holds the timestamp, the duration and the outcome. The system uses Micrometer with OpenTelemetry (C-020). The outcome is SUCCESS when the operation ends normally. It is INVALID_INPUT when an entry is not valid, and FAILED when a method catches an exception.
+Each start, each request for the list and each request for one event type publishes one observability record (FR-128). The record holds the timestamp, the duration and the outcome. The system uses Micrometer with OpenTelemetry (C-020). The outcome is SUCCESS when the operation ends normally. It is INVALID_INPUT when an entry or a request is not valid, or when a request names an event type or a version that the registry does not hold (A9, A10). It is FAILED when a method catches an exception.
 
 ### BR-019: Application Resource
 
@@ -207,7 +242,7 @@ The system reads the value of `schema` in this way:
 - A JSON string is first a URI. The URI has the scheme `classpath`, `file` or `https`. The system reads the document at the URI once, at start.
 - A JSON string that is not a URI is the text of a JSON Schema. The system parses the text.
 
-The system checks that the schema is a valid JSON Schema. An entry is not valid when the system cannot read the document at the URI, or when the document is not a valid JSON Schema. The system never reads a URI again after the start. It keeps the parsed schema of each event type in a map by event type, and a publish uses this map (UC-002 BR-017). A schema that refers to a document outside itself is not valid. A schema without `$schema` uses the draft 2020-12. An entry has no property for a schema name or a schema version. A retry limit is a whole number of 0 or more. A timeout, a retention and a maximum age are periods above zero. A change of an event type needs a new release of the application.
+The system checks that the schema is a valid JSON Schema. An entry is not valid when the system cannot read the document at the URI, or when the document is not a valid JSON Schema. The system never reads a URI again after the start. The registry keeps the parsed schema of each event type that has a schema, with the event type, and a publish asks the registry for it (UC-002 BR-017). An event type without a schema has no parsed schema, and a publish accepts an empty payload, a null payload or a payload that is valid JSON for it. For an event type with a schema, a publish accepts only a payload that is valid JSON and conforms to the schema. A schema that refers to a document outside itself is not valid. A schema without `$schema` uses the draft 2020-12. An entry has no property for a schema name or a schema version. A retry limit is a whole number of 0 or more. A timeout, a retention and a maximum age are periods above zero. A change of an event type needs a new release of the application.
 
 A name and an owner have a maximum of 100 characters. A full topic name has a maximum of 300 characters. A schema has a maximum of 65,535 characters. This limit applies to the text of the schema, also to the document that a URI gives.
 
@@ -243,3 +278,19 @@ The global configuration has these defaults:
 - topics without partitions
 
 An operator can change each of these values. The name of the audit topic is fixed (BR-020).
+
+### BR-024: Read of Event Types
+
+An element of the list and the response for one event type give these values of the event type:
+
+- the name, the version, the topic and the owner; the topic is the short name without a tenant and a namespace (BR-004)
+- the retention and the maximum age, as ISO 8601 durations
+- the retry limit and the acknowledgement timeout, the timeout as an ISO 8601 duration
+
+Each value is the value in force. When an entry sets no override, the response gives the global value (BR-012, BR-023). The list never gives the schema.
+
+The latest version of an event type is the version with the highest number. In the MVP, the application resource gives one version of each event type, and an entry has no property for the version, so the version is 1 (BR-003). The list and the path still work as if an event type can have more than one version: they select the latest version and accept `versions` and `version` as this rule says. The list gives the latest version of each event type. With the request parameter `versions=all`, the list gives each version of each event type (A7). The registry gives the latest version of each event type or each version of each event type, as the request needs. For one event type, the registry always gives each version of the event type, and the system selects the version to show. A different value of `versions` is not valid (A10).
+
+The path `/api/event-types/{name}` gives one event type (A8). Without the request parameters `version` and `versions`, it gives the latest version, which is the version with the highest number. With `version`, it gives that version. With `versions=all`, it gives a list that holds each version of the event type. The request parameters `version` and `versions` do not occur together (A10). A different value of `versions` is not valid (A10). A version is a whole number of 1 or more (A10). The response gives the schema only when the request has the parameter `schema=true` and the registry holds a schema for the event type. Then the response holds the schema as a JSON object, as the registry parsed it (BR-019), and not as text. In all other cases, the response has no schema. With `schema=false`, the response has no schema. The system compares the value of `schema` with `true` and `false` and ignores upper and lower case. A different value of `schema` is not valid (A10). The request parameter `schema` has no effect on the list. With `schema=true` and `versions=all` for one event type, each version of the list holds its schema.
+
+An element of the list and the response for one event type do not show a value that is null. So a response without a schema has no property `schema`.

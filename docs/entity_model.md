@@ -50,7 +50,7 @@ The registration of one event type, as the application resource declares it and 
 |-------------------|---------------------------------------------------------------------------------------|-----------|------------------|-----------------------------------|
 | name              | Name of the event type                                                                | String    | 100              | Primary Key                       |
 | version           | Version of the registration; always 1 in the MVP                                      | Integer   | 10               | Not Null, Min: 1, Max: 2147483647 |
-| topic             | Full name of the topic, including its namespace                                       | String    | 300              | Not Null                          |
+| topic             | Short name of the topic, without a tenant and a namespace                             | String    | 100              | Not Null                          |
 | owner             | Name of the event owner                                                               | String    | 100              | Not Null                          |
 | retention         | Retention as an ISO 8601 duration; empty uses the global maximum                      | String    | 50               | Optional                          |
 | max_age           | Longest age of a query, as an ISO 8601 duration; empty uses the global maximum        | String    | 50               | Optional                          |
@@ -62,6 +62,7 @@ The registration of one event type, as the application resource declares it and 
 
 - The retention and the maximum age are not longer than the global maximum values of the event log namespace.
 - The retention of a shared topic is the longest retention of its event types, within the global maximum.
+- The system adds the tenant and the namespace of the event log only when it gives the topic to Pulsar (UC-001 BR-004). The registry and the response of the API keep the short name.
 - Event types whose prefixes overlap have the same owner.
 
 ### EVENT

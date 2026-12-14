@@ -140,7 +140,7 @@ The system never rebuilds an index from the log. The backup of the data in Elast
 
 The system keeps in memory a map of topics. For each topic, the map holds the identity and the publish time of at most the last 2 messages. At startup, the system loads these messages from the topic.
 
-UC-002 adds an event to the map after Pulsar acknowledges it. In the MVP, UC-001 publishes no message and adds nothing to the map. The library of the Subscriber also writes messages, and the system does not see these writes. So each run also reads the last 2 messages of each topic and compares them with the map and the index.
+UC-002 adds an event to the map after the event log acknowledges it (UC-002 BR-013). In the MVP, UC-001 publishes no message and adds nothing to the map. The library of the Subscriber also writes messages, and the system does not see these writes. So each run also reads the last 2 messages of each topic and compares them with the map and the index.
 
 ### BR-009: Ingestion Time
 

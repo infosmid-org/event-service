@@ -18,8 +18,8 @@
 
 ## Main Success Scenario
 
-1. Event Producer sends an event and names itself in a request parameter and in the event (BR-016).
-2. System finds the event type, compares the two producer names and checks the owner (BR-016, BR-012).
+1. Event Producer sends an event with its payload, and names the event type, itself and the properties in request parameters (BR-016, BR-018).
+2. System finds the event type and checks the owner (BR-016, BR-012).
 3. System checks the property names and values, and checks the payload against the schema of the event type (BR-017).
 4. System gives the event its identity and records the version of the event type (BR-001, BR-008). It sets an absent occurred time and correlation identity (BR-002).
 5. System sets the publish time of the event.
@@ -39,26 +39,18 @@
 
 ### A2: Required Field Is Missing
 
-**Trigger:** The event has no event type or no field `producer`, or the request parameter names no producer (step 2)  
+**Trigger:** The request names no event type or no producer (step 2)  
 **Flow:**
 
 1. System rejects the event and names the missing field.
 2. Use case ends.
 
-### A3: Property Is Not a String
+### A4: Property Name or Request Parameter Is Reserved
 
-**Trigger:** A property value is not a string (step 3)  
+**Trigger:** A request parameter names an event field that the producer cannot set, or a property has the name of an event field after the conversion of BR-018 (step 3)  
 **Flow:**
 
-1. System rejects the event and names the property.
-2. Use case ends.
-
-### A4: Property Name Is Reserved
-
-**Trigger:** A property has the name of an event field (step 3)  
-**Flow:**
-
-1. System rejects the event and names the property.
+1. System rejects the event and names the property or the request parameter.
 2. Use case ends.
 
 ### A5: Event Is Too Large
@@ -97,17 +89,9 @@ _When the send timeout passes before space is free, A7 applies._
 1. System rejects the event immediately with a permission error and names the event type (BR-012).
 2. Use case ends.
 
-### A10: Producer Names Differ
-
-**Trigger:** The request parameter and the field `producer` give different names (step 2)  
-**Flow:**
-
-1. System rejects the event as input that is not valid and names both values (BR-016).
-2. Use case ends.
-
 ### A11: Payload Does Not Match the Schema
 
-**Trigger:** The payload is not JSON or does not match the schema of the event type (step 3)  
+**Trigger:** The payload is not JSON, gives a member name two times in one object, or does not match the schema of the event type (step 3, BR-017)  
 **Flow:**
 
 1. System rejects the event and names the event type and the reason, or each violation of the schema.
@@ -115,10 +99,10 @@ _When the send timeout passes before space is free, A7 applies._
 
 ### A12: Field Is Not Valid
 
-**Trigger:** The producer name contains `:`, `/` or whitespace, the producer name or the correlation identity is longer than 100 characters, or the occurred time is not an ISO 8601 date and time (step 2)  
+**Trigger:** A request parameter has a percent code that is not valid, a field breaks a rule of its form, the request gives a field two times, or a repeated property has a value with a comma (step 2 or step 3, BR-002, BR-003, BR-016, BR-018)  
 **Flow:**
 
-1. System rejects the event as input that is not valid and names the field.
+1. System rejects the event as input that is not valid and names the field or the property.
 2. Use case ends.
 
 ## Postconditions
@@ -150,11 +134,11 @@ The system creates the event identity. It is unique and permanent, and it sorts 
 
 ### BR-002: Two Times
 
-Each event carries an occurred time and a publish time. The system determines the publish time. When the Event Producer sends no occurred time, the system uses the time of receipt. When it sends no correlation identity, the system uses the event identity. An occurred time is an ISO 8601 date and time (A12). A correlation identity has a maximum of 100 characters (A12).
+Each event carries an occurred time and a publish time. The system determines the publish time. When the Event Producer sends no occurred time, the system uses the time of receipt. When it sends no correlation identity, the system uses the event identity. An occurred time is an ISO 8601 date and time (A12). An occurred time without a time zone is in UTC. The year of an occurred time is from 0 to 9999, because the event index accepts a year of four digits only (A12). A correlation identity has a maximum of 100 characters. An empty correlation identity is not valid (A12).
 
 ### BR-003: Properties Are Strings
 
-Each property value is a string. UC-004 BR-019 defines how a query compares a property value.
+Each property value is a string. When a request gives a property two times or more, its value is the values in the order of the request, separated by commas. Such a property is not valid when one of its values contains a comma (A12). UC-004 BR-019 defines how a query compares a property value.
 
 ### BR-004: Order Within a Topic
 
@@ -178,7 +162,7 @@ An event carries its event type and its producer. The correlation identity is op
 
 ### BR-009: Reserved Property Names
 
-A property must not have the name of an event field. The reserved property names are `event_id`, `event_type`, `event_version`, `producer`, `correlation_id`, `occurred_at`, `published_at`, `properties` and `payload`. Their camel case forms are also reserved, for example `eventType`. The event has no field `subject`, and a subject is a property.
+A property must not have the name of an event field. The reserved property names are `event_id`, `event_type`, `event_version`, `producer`, `correlation_id`, `occurred_at`, `published_at`, `ingested_at`, `properties` and `payload`. Their camel case forms are also reserved, for example `eventType`. The event has no field `subject`, and a subject is a property.
 
 ### BR-010: No Deduplication
 
@@ -205,22 +189,40 @@ The system publishes each event synchronously. The publish succeeds only after t
 The system publishes one observability record for each execution of this use case (FR-128, C-020). The record holds the timestamp, the duration and the outcome. The system uses Micrometer to publish it. The outcome is:
 
 - SUCCESS when the event log acknowledges the event, also after a hold (A6)
-- INVALID_INPUT when the system rejects input that is missing or not valid (A1 to A5, A9 to A12)
+- INVALID_INPUT when the system rejects input that is missing or not valid (A1, A2, A4, A5, A9, A11 and A12)
 - FAILED when the event log does not acknowledge within the send timeout (A7)
 - FAILED when a method catches an exception
 
 ### BR-016: Producer Name
 
-A publish request must specify a producer in a request parameter. A request without it is input that is missing (A2). The request parameter and the field `producer` of the event both name the Event Producer. The two names must be equal. An event type has one owner. A difference is input that is not valid, not a permission error (A10). A producer name contains no `:`, no `/` and no whitespace, and has a maximum of 100 characters (A12).
+A publish request must specify a producer in the request parameter `producer`. A request without it is input that is missing (A2). This parameter is the only producer name, and the system records it in the field `producer` of the event. A producer name contains no `:`, no `/` and no whitespace, and has a maximum of 100 characters (A12).
+
+The system reads the request parameters before these checks. A request parameter with a percent code that is not valid makes the request not valid (A12). The system rejects it before the first check.
 
 The system checks in this order, and applies the first flow that fails:
 
 1. a missing field (A2)
 2. the form of a field (A12)
-3. equal producer names (A10)
-4. the event type (A1)
-5. the owner (A9)
+3. the event type (A1)
+4. the owner (A9)
+5. a request parameter that the producer cannot set, and the name of a property (A4)
+6. the payload (A11)
 
 ### BR-017: Payload Schema
 
-A payload is optional. A payload that an event has is JSON, also when its event type gives no schema (A11). When the event type gives a schema, the system checks the payload against this JSON Schema before it places the event (UC-001 BR-019). When the event type gives a schema, an event without a payload does not match. When the event type gives no schema, the system checks only that the payload is JSON.
+A payload is optional. A request with an empty payload or with a null payload has no payload. A payload that an event has is JSON, also when its event type gives no schema (A11). When the event type gives a schema, the system checks the payload against the parsed schema that the registry holds before it places the event (UC-001 BR-019). When the event type gives a schema, an event without a payload does not match. When the event type gives no schema, the system checks only that the payload is JSON. A payload that gives a member name two times in one JSON object is not JSON that the system accepts (A11), because the event index refuses such a document.
+
+### BR-018: Form of the Request
+
+The request is a POST. It carries the payload, and these request parameters give the fields of the event:
+
+- `event-type` gives the event type
+- `producer` gives the producer (BR-016)
+- `correlation-id` gives the correlation identity (BR-002)
+- `occurred-at` gives the occurred time (BR-002)
+
+The system converts the name of each event field to kebab case: `event-id`, `event-type`, `event-version`, `producer`, `correlation-id`, `occurred-at`, `published-at`, `ingested-at`, `properties` and `payload`. A request parameter with one of these names is not a property.
+
+The system sets `event-id`, `event-version`, `published-at` and `ingested-at` itself, and the payload is the content of the request. A request that gives `event-id`, `event-version`, `published-at`, `ingested-at`, `properties` or `payload` as a request parameter is not valid (A4). Only the four request parameters above give an event field: `event-type`, `producer`, `correlation-id` and `occurred-at`.
+
+The system converts the name of each other request parameter to lower camel case: it removes each hyphen and writes the letter after it in upper case. The result is the name of a property (BR-003, BR-009). For example, `order-number` gives the property `orderNumber`. Two parameters that give the same name after the conversion are one property (BR-003). A request that gives one of the four parameters above two times is not valid (A12).
