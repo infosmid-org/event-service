@@ -1,0 +1,12 @@
+[
+  { "name": "shop.order.placed", "owner": "shop", "topic": "uc002-orders",
+    "schema": { "type": "object", "required": ["order"],
+                "properties": { "order": { "type": "string" } } } },
+  { "name": "uc002.note", "owner": "ops" },
+  { "name": "uc002long", "owner": "oooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo" },
+  { "name": "uc002.large", "owner": "ops" },
+  { "name": "uc002.nullable", "owner": "ops",
+    "schema": { "type": ["object", "null"] } },
+  { "name": "uc002.held", "owner": "ops" },
+  { "name": "uc002.timeout", "owner": "ops" }
+]
