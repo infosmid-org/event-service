@@ -15,7 +15,7 @@ import org.testcontainers.utility.MountableFile;
  * One Pulsar and one Elasticsearch for all tests of the module. Pulsar has the functions
  * worker and the Elasticsearch connector, because the service creates sinks at start. The
  * containers stay up until the test process ends, so a test can start the application
- * again.
+ * again. Pulsar does not delete an idle topic.
  */
 @TestConfiguration(proxyBeanMethods = false)
 public class TestcontainersConfiguration {
@@ -48,6 +48,9 @@ public class TestcontainersConfiguration {
                     DockerImageName.parse("apachepulsar/pulsar:5.0.1"))
                     .withNetwork(network)
                     .withFunctionsWorker()
+                    // Pulsar keeps an idle topic. A test that needs a topic to be absent
+                    // deletes it.
+                    .withEnv("PULSAR_PREFIX_brokerDeleteInactiveTopicsEnabled", "false")
                     .withCopyFileToContainer(
                             MountableFile.forHostPath(PulsarElasticsearchConnector.file()),
                             "/pulsar/connectors/" + PulsarElasticsearchConnector.FILE);

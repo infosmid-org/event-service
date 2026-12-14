@@ -12,6 +12,9 @@ public class TestcontainersConfiguration {
     @Bean
     @ServiceConnection
     PulsarContainer pulsarContainer() {
-        return new PulsarContainer(DockerImageName.parse("apachepulsar/pulsar:5.0.1"));
+        return new PulsarContainer(DockerImageName.parse("apachepulsar/pulsar:5.0.1"))
+                // Pulsar keeps an idle topic. A test that needs a topic to be absent
+                // deletes it.
+                .withEnv("PULSAR_PREFIX_brokerDeleteInactiveTopicsEnabled", "false");
     }
 }

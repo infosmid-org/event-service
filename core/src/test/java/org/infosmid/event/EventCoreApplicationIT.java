@@ -12,7 +12,7 @@ import org.springframework.pulsar.core.PulsarTemplate;
 
 @SpringBootTest
 @Import(TestcontainersConfiguration.class)
-class EventServiceApplicationIT {
+class EventCoreApplicationIT {
 
     @Autowired
     private PulsarTemplate<String> pulsarTemplate;
@@ -22,12 +22,12 @@ class EventServiceApplicationIT {
 
     @Test
     void publishesToPulsar() {
-        assertThat(pulsarTemplate.send("service-smoke-test", "ping")).isNotNull();
+        assertThat(pulsarTemplate.send("core-smoke-test", "ping")).isNotNull();
     }
 
     @Test
     void createsAnElasticsearchIndex() {
-        var index = elasticsearchOperations.indexOps(IndexCoordinates.of("service-smoke-test"));
+        var index = elasticsearchOperations.indexOps(IndexCoordinates.of("core-smoke-test"));
 
         assertThat(index.create()).isTrue();
         assertThat(index.exists()).isTrue();
