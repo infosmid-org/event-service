@@ -8,5 +8,6 @@
   { "name": "uc002.nullable", "owner": "ops",
     "schema": { "type": ["object", "null"] } },
   { "name": "uc002.held", "owner": "ops" },
-  { "name": "uc002.timeout", "owner": "ops" }
+  { "name": "uc002.timeout", "owner": "ops" },
+  { "name": "uc002.survivor", "owner": "ops" }
 ]

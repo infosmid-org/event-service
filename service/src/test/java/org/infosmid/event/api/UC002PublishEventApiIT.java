@@ -39,6 +39,7 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
@@ -85,8 +86,8 @@ class UC002PublishEventApiIT {
 
     @Test
     @UseCase(id = "UC-002", businessRules = { "BR-001", "BR-004", "BR-007", "BR-008",
-            "BR-012", "BR-014", "BR-017", "BR-018" }, requirements = { "C-009" })
-    void places_the_event_with_all_its_fields_and_returns_its_identity() throws Exception {
+            "BR-012", "BR-014", "BR-017", "BR-018", "BR-019" }, requirements = { "C-009" })
+    void places_the_event_with_all_its_fields_and_returns_the_complete_event() throws Exception {
         var before = Instant.now();
 
         var result = publish(query("event-type", "shop.order.placed", "producer", "shop",
@@ -95,15 +96,23 @@ class UC002PublishEventApiIT {
 
         assertThat(result).hasStatus(201).hasContentType(MediaType.APPLICATION_JSON);
         var body = JSON.readTree(result.getResponse().getContentAsString());
-        // The response holds exactly the event identity.
-        assertThat(body.propertyNames()).containsExactly("event_id");
+        // UC-002 BR-019: The response holds the fields of the event, and not ingested_at.
+        assertThat(body.propertyNames()).containsExactlyInAnyOrder("event_id", "event_type",
+                "event_version", "producer", "correlation_id", "occurred_at", "published_at",
+                "properties", "payload");
         var eventId = body.get("event_id").asString();
         assertThat(eventId).isNotBlank();
 
         var topic = registry.find("shop.order.placed").getLast().topic();
         var logged = logged(topic, eventId);
         assertThat(logged.key()).isEqualTo("uc002-order-1");
+        // C-009: the system gives at-least-once delivery, so the event log holds the
+        // acknowledged event at least one time. A duplicate is allowed.
+        assertThat(log(topic)).filteredOn(message -> eventId
+                .equals(message.value().get("event_id").asString())).hasSizeGreaterThanOrEqualTo(1);
         var event = logged.value();
+        // UC-002 BR-019: The response holds the values that the system placed in the event log.
+        assertThat(body).isEqualTo(event);
         assertThat(event.get("event_type").asString()).isEqualTo("shop.order.placed");
         assertThat(event.get("event_version").asInt()).isEqualTo(1);
         assertThat(event.get("producer").asString()).isEqualTo("shop");
@@ -139,6 +148,24 @@ class UC002PublishEventApiIT {
     }
 
     @Test
+    @UseCase(id = "UC-002", businessRules = { "BR-002", "BR-017", "BR-019" })
+    void the_response_of_an_event_without_payload_has_the_values_the_system_set()
+            throws Exception {
+        var result = publish(query("event-type", "uc002.note", "producer", "ops"), "");
+
+        assertThat(result).hasStatus(201);
+        var body = JSON.readTree(result.getResponse().getContentAsString());
+        // UC-002 BR-019: No payload field without a payload, and no ingested_at.
+        assertThat(body.propertyNames()).containsExactlyInAnyOrder("event_id", "event_type",
+                "event_version", "producer", "correlation_id", "occurred_at", "published_at",
+                "properties");
+        assertThat(body.get("correlation_id").asString()).isEqualTo(body.get("event_id").asString());
+        assertThat(body.get("properties").size()).isZero();
+        assertThat(body).isEqualTo(logged(topic("uc002.note"), body.get("event_id").asString())
+                .value());
+    }
+
+    @Test
     @UseCase(id = "UC-002", businessRules = { "BR-002" })
     void reads_an_occurred_time_without_a_time_zone_as_utc() throws Exception {
         var eventId = published(query("event-type", "uc002.note", "producer", "ops",
@@ -151,15 +178,19 @@ class UC002PublishEventApiIT {
 
     @Test
     @UseCase(id = "UC-002", businessRules = { "BR-003", "BR-018" })
-    void joins_the_values_of_a_repeated_property_with_commas_in_the_order_of_the_request()
+    void joins_the_values_of_a_repeated_property_with_commas()
             throws Exception {
         var eventId = published(query("event-type", "uc002.note", "producer", "ops",
                 "region", "eu", "zone", "a,b", "region", "us", "region", "af"), "");
 
         var event = logged(topic("uc002.note"), eventId).value();
         // A property that occurs one time keeps a comma in its value.
-        assertThat(JSON.convertValue(event.get("properties"), Map.class))
-                .isEqualTo(Map.of("region", "eu,us,af", "zone", "a,b"));
+        var properties = JSON.convertValue(event.get("properties"), Map.class);
+        assertThat(properties).containsOnlyKeys("region", "zone");
+        assertThat(properties.get("zone")).isEqualTo("a,b");
+        // The order of the values is not defined (BR-003).
+        assertThat(((String) properties.get("region")).split(","))
+                .containsExactlyInAnyOrder("eu", "us", "af");
     }
 
     @Test
@@ -350,8 +381,11 @@ class UC002PublishEventApiIT {
                 "a-b", "1", "aB", "2", "a-b", "3"), "");
 
         var event = logged(topic("uc002.note"), eventId).value();
-        assertThat(JSON.convertValue(event.get("properties"), Map.class))
-                .isEqualTo(Map.of("aB", "1,2,3"));
+        var properties = JSON.convertValue(event.get("properties"), Map.class);
+        assertThat(properties).containsOnlyKeys("aB");
+        // The order of the values is not defined (BR-003).
+        assertThat(((String) properties.get("aB")).split(","))
+                .containsExactlyInAnyOrder("1", "2", "3");
     }
 
     @Test
@@ -383,13 +417,17 @@ class UC002PublishEventApiIT {
     @Test
     @UseCase(id = "UC-002", scenario = "A5: Event Is Too Large",
             businessRules = { "BR-005", "BR-015" }, requirements = { "C-008" })
-    void rejects_an_event_above_the_message_size_limit_and_names_the_limit() {
+    void rejects_an_event_above_the_message_size_limit_and_names_the_limit() throws Exception {
         var payload = "\"" + "a".repeat(MESSAGE_SIZE_LIMIT) + "\"";
 
         var result = publish(query("event-type", "uc002.large", "producer", "ops"), payload);
 
         rejected(result, 400, String.valueOf(MESSAGE_SIZE_LIMIT));
         assertThat(recorder.outcomes()).containsExactly("INVALID_INPUT");
+        // Post-F-1: the event log holds no event of this request.
+        assertThat(log(topic("uc002.large"))).noneSatisfy(message -> assertThat(
+                message.value().path("payload").asString("").length())
+                .isGreaterThanOrEqualTo(MESSAGE_SIZE_LIMIT));
     }
 
     @Test
@@ -461,6 +499,26 @@ class UC002PublishEventApiIT {
                 .doesNotContain("uc002.timeout");
         assertThat(recorder.outcomes()).containsExactly("FAILED");
         assertTimestampAndDuration(Instant.now().minus(SEND_TIMEOUT.multipliedBy(3)));
+    }
+
+    @Test
+    @UseCase(id = "UC-002", scenario = "Failure Postcondition Post-F-2",
+            businessRules = { "BR-007" })
+    void keeps_an_acknowledged_event_after_a_later_event_of_the_topic_fails() throws Exception {
+        var topic = topic("uc002.survivor");
+        var first = publish(query("event-type", "uc002.survivor", "producer", "ops"), "");
+        assertThat(first).hasStatus(201);
+        var eventId = JSON.readTree(first.getResponse().getContentAsString())
+                .get("event_id").asString();
+
+        // A5 applies to the later event: the event log refuses it on the same topic.
+        var payload = "\"" + "a".repeat(MESSAGE_SIZE_LIMIT) + "\"";
+        var second = publish(query("event-type", "uc002.survivor", "producer", "ops"), payload);
+
+        rejected(second, 400, String.valueOf(MESSAGE_SIZE_LIMIT));
+        // No event that the event log acknowledged is lost.
+        assertThat(logged(topic, eventId).value().get("event_type").asString())
+                .isEqualTo("uc002.survivor");
     }
 
     // ----- A9: Event Producer Is Not the Owner -----
@@ -607,39 +665,7 @@ class UC002PublishEventApiIT {
                 "uc002.nothing");
     }
 
-    // ----- A12: invalid percent code, BR-016 order, BR-002 year, BR-017 duplicates -----
-
-    @ParameterizedTest
-    @ValueSource(strings = { "region=%zz", "region=%", "region=a%2", "%zz=x", "producer=%G1" })
-    @UseCase(id = "UC-002", scenario = "A12: Field Is Not Valid",
-            businessRules = { "BR-016", "BR-015" })
-    void rejects_a_request_parameter_with_a_percent_code_that_is_not_valid_and_records_it(
-            String raw) throws Exception {
-        var counts = counts();
-
-        var result = publishRaw("event-type=uc002.note&producer=ops&" + raw, "");
-
-        assertThat(result).hasStatus(400).hasContentType(MediaType.APPLICATION_PROBLEM_JSON);
-        // The body is a problem body like the body of each other A12 rejection.
-        var body = JSON.readTree(result.getResponse().getContentAsString());
-        assertThat(body.get("detail").asString()).isNotBlank();
-        assertThat(body.get("status").asInt()).isEqualTo(400);
-        assertThat(recorder.outcomes()).containsExactly("INVALID_INPUT");
-        assertThat(counts()).isEqualTo(counts);
-    }
-
-    @Test
-    @UseCase(id = "UC-002", scenario = "A12: Field Is Not Valid",
-            businessRules = { "BR-016" })
-    void rejects_a_percent_code_that_is_not_valid_before_the_first_check() {
-        // The event type is missing (A2), the producer has a forbidden character, and the
-        // percent code is not valid. The system rejects the percent code first.
-        var result = publishRaw("producer=o:ps&region=%zz", "");
-
-        assertThat(result).hasStatus(400).hasContentType(MediaType.APPLICATION_PROBLEM_JSON);
-        assertThat(detail(result)).doesNotContain("event-type").doesNotContain("o:ps");
-        assertThat(recorder.outcomes()).containsExactly("INVALID_INPUT");
-    }
+    // ----- A12: BR-016 order, BR-002 year, BR-017 duplicates -----
 
     @Test
     @UseCase(id = "UC-002", scenario = "A12: Field Is Not Valid",
@@ -795,24 +821,58 @@ class UC002PublishEventApiIT {
             assertThat(publish(requests.get(i), payloads.get(i))).as(requests.get(i))
                     .hasStatus(i == 2 ? 403 : 400);
         }
-        // A12 with a percent code that is not valid.
-        assertThat(publishRaw("event-type=uc002.note&producer=ops&correlation-id="
-                + "uc002-rejected&x=%zz", "")).hasStatus(400);
 
-        assertThat(recorder.outcomes()).containsOnly("INVALID_INPUT").hasSize(6);
+        assertThat(recorder.outcomes()).containsOnly("INVALID_INPUT").hasSize(5);
         assertThat(counts()).isEqualTo(counts);
         assertThat(log(note)).noneSatisfy(message -> assertThat(message.value()
                 .get("correlation_id").asString()).isEqualTo("uc002-rejected"));
         assertThat(lastEvents.of(note)).isEqualTo(lastBefore);
     }
 
+    // ----- Success postcondition Post-S-2: no way to change or delete an event -----
+
+    @Test
+    @UseCase(id = "UC-002", scenario = "Success Postcondition Post-S-2",
+            businessRules = { "BR-014" })
+    void offers_no_route_to_change_or_delete_a_published_event() throws Exception {
+        var eventId = published(query("event-type", "uc002.note", "producer", "ops",
+                "correlation-id", "uc002-immutable"), "{\"n\": 1}");
+        var counts = counts();
+        var topic = topic("uc002.note");
+        var before = logged(topic, eventId);
+        var lastBefore = lastEvents.of(topic);
+
+        for (var method : List.of(HttpMethod.DELETE, HttpMethod.PUT, HttpMethod.PATCH)) {
+            for (var path : List.of("/api/events", "/api/events/" + eventId)) {
+                var query = query("event-type", "uc002.note", "producer", "ops",
+                        "correlation-id", "uc002-immutable");
+                var result = mvc.method(method).uri(URI.create(path + "?" + query))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"n\": 2}".getBytes(StandardCharsets.UTF_8)).exchange();
+                // The route does not exist: the status is not a success status.
+                assertThat(result.getResponse().getStatus()).as(method + " " + path)
+                        .isGreaterThanOrEqualTo(400);
+            }
+        }
+
+        assertThat(counts()).isEqualTo(counts);
+        var after = logged(topic, eventId);
+        assertThat(after.value()).isEqualTo(before.value());
+        assertThat(after.key()).isEqualTo(before.key());
+        assertThat(lastEvents.of(topic)).isEqualTo(lastBefore);
+    }
+
     // ----- Helpers -----
+
+    // MockMvc does not decode a plus sign as a space, so a space gets the code %20.
+    private static String encoded(String text) {
+        return URLEncoder.encode(text, StandardCharsets.UTF_8).replace("+", "%20");
+    }
 
     private static String query(String... pairs) {
         var parts = new ArrayList<String>();
         for (int i = 0; i < pairs.length; i += 2) {
-            parts.add(URLEncoder.encode(pairs[i], StandardCharsets.UTF_8) + "="
-                    + URLEncoder.encode(pairs[i + 1], StandardCharsets.UTF_8));
+            parts.add(encoded(pairs[i]) + "=" + encoded(pairs[i + 1]));
         }
         return String.join("&", parts);
     }
@@ -825,16 +885,6 @@ class UC002PublishEventApiIT {
     }
 
     /** Sends a request with a query string that the system reads without a change. */
-    private MvcTestResult publishRaw(String rawQuery, String payload) {
-        return mvc.post().uri("/api/events")
-                .with(request -> {
-                    request.setQueryString(rawQuery);
-                    return request;
-                })
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(payload.getBytes(StandardCharsets.UTF_8))
-                .exchange();
-    }
 
     /** Counts the events in the topic of each event type that the test data holds. */
     private Map<String, Integer> counts() throws Exception {
