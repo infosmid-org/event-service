@@ -19,7 +19,7 @@ The replication to the index needs no maintenance. The system configures it at e
 - Each topic of an event type and each status topic has a sink (UC-001 BR-007)
 - The subscription audit topic has a sink (UC-001 BR-020)
 - Elasticsearch holds the event index, the event delivery index and the subscription change index, each with a strict mapping (UC-001 BR-022)
-- The system keeps the map of last messages in memory (BR-008)
+- The system keeps the map of last N events in memory (BR-008)
 - The ingest pipeline of Elasticsearch adds the field 'ingested_at' to each document (FR-127)
 - Global configuration properties give the period of the job, the amount of index data and the alarm period
 
@@ -138,13 +138,13 @@ The system never rebuilds an index from the log. The backup of the data in Elast
 
 ### BR-008: Map of Last Messages
 
-The system keeps in memory a map of topics. For each topic, the map holds the identity and the publish time of at most the last 2 messages. At startup, the system loads these messages from the topic.
+The system keeps in memory a map of topics. For each topic, the map holds the identity and the publish-time of at most the last N events. The map gives the events for the calculation of the Ingestion Time (BR-009). The value of N is 2 by default. A global configuration property can set another value of N, which is 1 or more.  
 
-UC-002 adds an event to the map after the event log acknowledges it (UC-002 BR-013). In the MVP, UC-001 publishes no message and adds nothing to the map. The library of the Subscriber also writes messages, and the system does not see these writes. So each run also reads the last 2 messages of each topic and compares them with the map and the index.
+UC-002 adds an event to the map after the event log acknowledges it (UC-002 BR-013). In the MVP, UC-001 publishes no message and adds nothing to the map. The subscriber can write events using the library, and the service does not see these event writes directly. Each run reads the last N messages of each topic and compares them with the map and updates the map with the latest and compares with the index.
 
 ### BR-009: Ingestion Time
 
-The Ingestion Time of a message is the time from its publish time to the value of 'ingested_at' of its index document. The system logs each Ingestion Time that it calculates. It keeps a running minimum, maximum and average of each topic in memory. The latest Ingestion Time of a topic is that of its newest synchronized message. Each message counts one time in the minimum, maximum and average of its topic. For an event delivery and an audit record, the publish time is the time at which the event log received the message.
+The Ingestion Time of a message is the time from its publish-time to the value of 'ingested_at' of its index document. The system logs each Ingestion Time that it calculates. It keeps a running minimum, maximum and average of each topic in memory. The latest Ingestion Time of a topic is that of its newest synchronized message. Each message counts one time in the minimum, maximum and average of its topic. For an event delivery and an audit record, the publish time is the time at which the event log received the message.
 
 ### BR-010: Index Status Changes No Component
 

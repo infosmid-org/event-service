@@ -126,7 +126,7 @@ One audit record of one change of a subscription. The system sends it to the sub
 |--------------------|------------------------------------------------------------------------------------------------------------------------------------------------|-----------|------------------|--------------------------------------------------------------|
 | id                 | Unique identifier of the record, a UUIDv7                                                                                                      | String    | 36               | Primary Key                                                  |
 | timestamp          | Time of the change                                                                                                                             | DateTime  | -                | Not Null                                                     |
-| change_type        | Kind of change. The index field is `change-type`. TIMEOUT and DELETE are deferred                                                               | String    | 15               | Not Null, Values: CREATE, RE-ESTABLISH                       |
+| change_type        | Kind of change. The index field is `change-type`. TIMEOUT is deferred                                                                           | String    | 15               | Not Null, Values: CREATE, RE-ESTABLISH, DELETE                       |
 | event_subscription | The subscription as JSON: name, topic, event types, age, correlation identity, properties, expressions. The index field is `event-subscription`, an object | String    | 5242880          | Not Null                                                     |
 | ingested_at        | Time when Elasticsearch received the record. The ingest pipeline sets it in the index document (FR-127)                                         | DateTime  | -                | Optional                                                     |
 
@@ -136,4 +136,5 @@ One audit record of one change of a subscription. The system sends it to the sub
 - The attribute `event_subscription` has no limit of its own. The message size limit of Pulsar applies.
 - The change type CREATE records that the system created the subscription of a query.
 - The change type RE-ESTABLISH records that a listener started and its subscription existed already.
+- The change type DELETE records that the system deleted the subscription of a query to recreate it (UC-004 BR-004). It comes before the CREATE record of the new subscription.
 - The attribute `ingested_at` exists in the subscription change index only. The ingest pipeline sets it, and the system does not send it.

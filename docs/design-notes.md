@@ -499,6 +499,64 @@ A design rule or a use case rule for a deferred function does not apply to the M
 5. **Shared topics.** Find how often event types with different retention share a topic.
 6. **Sink count.** Measure the memory of the functions worker for two sinks for each topic.
 
+## Implementing EventListener
+
+This section describes the design of the library of the Subscriber (UC-004). It shows the first draft of the interface and the service.
+
+```plantuml
+@startuml
+interface EventListener {
+    String subscriber()
+    Duration age()
+    boolean replaySubscription()
+    Optional<String> topic()
+    Set<String> eventTypes()
+    boolean processEvent(Event event)
+}
+
+class EventListenerService {
+    EventRegistry eventRegistry
+    Map<String, EventListener> registeredListeners
+    addListener(EventListener listener)
+    stopListener(EventListener listener)
+    handleShutdownEvent()    
+}
+
+@enduml
+```
+
+### Topic of the listener
+
+1. The `EventListenerService` uses the event registry to find the topic when the listener gives event types only.
+2. All event types of the listener must have the same topic. If they do not, the listener does not start.
+3. When the set of event types is empty, the listener must give a topic.
+
+### Start and stop
+
+1. The `EventListenerService` adds a handler to the shutdown event of Spring.
+2. The handler sets a flag and stops all running listener threads.
+3. For each listener, the service creates one thread. The thread manages the operations of that listener.
+4. The service uses the `<topic>-<EventListener.subscriber()>` as the topic name to establish the subscription with the Spring Pulsar client.
+5. The flag `replaySubscription` selects the start of the subscription:
+    - When the subscription exists and the flag is false, the reads continue from the last position.
+    - When the flag is true, the service deletes the subscription and creates it again. The new start is the current time minus the age.
+    - The audit records are sent after the events.
+
+### Loop of the thread
+
+The thread repeats these steps until the service detects the shutdown. The steps run in one Pulsar transaction:
+
+1. The thread reads the next message from the subscription.
+2. The thread creates the `Event` object from the message.
+3. The thread checks that the attributes and the properties of the event match the metadata of the message.
+4. When the event type is in the set of event types, or the set is empty, the thread calls `processEvent` on the listener.
+5. The thread acknowledges the message to Pulsar in two cases:
+    - `processEvent` gives true.
+    - The event type filter excluded the event.
+
+After the transaction, the thread creates the event delivery. It publishes it to the status topic and waits for the acknowledgement of Pulsar.
+
+
 ## Sources
 
 - [Apache Pulsar: Message retention and expiry](https://pulsar.apache.org/docs/5.0.x/cookbooks-retention-expiry/)

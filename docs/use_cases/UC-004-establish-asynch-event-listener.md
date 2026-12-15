@@ -20,10 +20,10 @@
 
 ## Main Success Scenario
 
-1. Subscriber registers a listener with a subscriber name, a function, a query and a batch size (BR-018).
+1. Subscriber registers a listener with a subscriber name, a function, a query, a batch size and, when needed, the indication to recreate the subscription (BR-004, BR-018).
 2. System checks the subscriber name, that the query is complete, and that each criterion, expression and batch size is valid (BR-018, BR-019).
 3. System determines the one topic of the query from its registry copy and checks the age (BR-020, BR-021).
-4. System creates the durable subscription of the query, with its start at the age, and sends the audit record (BR-003, BR-023).
+4. System creates the durable subscription of the query, with its start at the age, and sends the audit record (BR-003, BR-023). When the subscription exists, the system uses it (A9), or recreates it when the registration asks for this (A12).
 5. System retrieves the next message of the subscription, in the order that the subscription gives.
 6. System checks the event type and the other criteria of the query on the received message (BR-006).
 7. System creates an event delivery with the status IGNORED for a message that does not pass, and acknowledges it.
@@ -103,7 +103,7 @@
 
 ### A9: Subscription Exists
 
-**Trigger:** The subscription of the query exists already, for example after a restart (step 4)  
+**Trigger:** The subscription of the query exists already, for example after a restart, and the registration does not ask to recreate it (step 4)  
 **Flow:**
 
 1. System uses the subscription at its position and does not apply the age again.
@@ -131,12 +131,23 @@
 2. System acknowledges the message and does not check the criteria of the query.
 3. Use case continues at step 5.
 
+### A12: Subscriber Asks to Recreate the Subscription
+
+**Trigger:** The registration asks to recreate the subscription, and the subscription of the query exists already (step 4)  
+**Flow:**
+
+1. System deletes the subscription (BR-004).
+2. After the deletion completes, system sends the audit record with the change type DELETE (BR-023).
+3. System creates the subscription again, with its start at the age (BR-021).
+4. System sends the audit record with the change type CREATE (BR-023).
+5. Use case continues at step 5.
+
 ## Postconditions
 
 ### Success Postconditions
 
 - A listener of the subscription has received each matching event at least once, or its message is in the dead-letter queue
-- No event is missing between the events before the registration and the events after it
+- No event is missing between the events before the registration and the events after it, unless the registration asks to recreate the subscription
 - The durable subscription holds the position of the query
 - The status topic of the topic holds an event delivery for each event that the system handled
 - The system has published the observability records of the execution
@@ -170,9 +181,11 @@ One query has one subscription on one topic. The subscriber name and a fingerpri
 
 The fingerprint does not include the age. The order of the event types, the criteria and the expressions does not change the fingerprint. The subscription name contains no `:`, no `/` and no whitespace. Listeners with the same subscriber name and the same parts share this subscription and its events. The system accepts each of them and makes no check.
 
-### BR-004: No Reset to Newest
+### BR-004: Recreation of the Subscription
 
-The system never moves an existing subscription to the newest position. A subscription that exists means that the query resumes.
+The registration can ask the system to recreate the subscription. Without this indication, the system uses an existing subscription as it is. It never moves the subscription, and the query resumes at its position.
+
+When the registration asks for the recreation and the subscription exists, the system deletes the subscription. It then creates the subscription again, with its start at the age (BR-021). A listener with the same subscription name continues on the new subscription (BR-003). When the subscription does not exist, the indication has no effect. The system never deletes an event.
 
 ### BR-005: Order From the Subscription
 
@@ -248,7 +261,7 @@ A registration has a subscriber name and a function. A subscriber name contains 
 - property criteria, each with a name, a value and an optional operator
 - expressions
 
-A registration without an age has an age of zero.
+A registration without an age has an age of zero. A registration can also have the indication to recreate the subscription (BR-004). Without this indication, the system does not recreate it.
 
 ### BR-019: Criteria Evaluation
 
@@ -266,7 +279,7 @@ The event types determine the topic, as the registry gives it. All event types o
 
 ### BR-021: Age on Publish Time
 
-The age uses the publish time. The system applies the age of the registration only when it creates the subscription the first time. A global configuration gives the permitted age, and an event type can lower it. A query with several event types takes the largest permitted age of those types. A query with a topic only uses all event types of the topic. The system rejects a longer age and names the permitted age. It never shortens an age.
+The age uses the publish time. The system applies the age of the registration only when it creates the subscription. This happens the first time, and when the registration asks to recreate the subscription (BR-004). A global configuration gives the permitted age, and an event type can lower it. A query with several event types takes the largest permitted age of those types. A query with a topic only uses all event types of the topic. The system rejects a longer age and names the permitted age. It never shortens an age.
 
 ### BR-022: Continue After a Restart
 
@@ -274,7 +287,7 @@ A listener that the Subscriber registers again continues at the position of its 
 
 ### BR-023: Audit Record of the Subscription
 
-The system publishes one audit record to the subscription audit topic for each start of a listener (FR-125). A sink copies it to the subscription change index. The change type is CREATE when the system creates the subscription. It is RE-ESTABLISH when the subscription exists already. The record has an `id` that is a UUIDv7, a `timestamp`, a `change-type` and the property `event-subscription`. This property is a JSON object with these fields:
+The system publishes one audit record to the subscription audit topic for each start of a listener (FR-125). When the registration asks to recreate the subscription, the system publishes two records: DELETE, then CREATE (A12). It sends the DELETE record after the deletion completes. A sink copies it to the subscription change index. The change type is CREATE when the system creates the subscription, also when it recreates it (BR-004). It is DELETE when the system deletes the subscription to recreate it (A12). It is RE-ESTABLISH when the subscription exists already. The record has an `id` that is a UUIDv7, a `timestamp`, a `change-type` and the property `event-subscription`. This property is a JSON object with these fields:
 
 - `name`, the subscription name
 - optionally `topic`, `event-types`, `age` and `correlation-id`

@@ -2748,12 +2748,13 @@ The only precondition is that the Platform Operator is authenticated. UC-006 and
 **Element:** UC-006 step 5  
 **Raised by:** Corneil du Plessis, 2026-12-09  
 **Blocking:** No  
-**Status:** Answered  
+**Status:** Resolved  
 
 Step 5 sends the DELETE audit record before the deletion. When the deletion then fails (A7), the audit index holds a DELETE for a subscription that still exists. The failure postcondition says that no change happens without its record, and not the reverse. Readings: (a) the system deletes first and sends the record after, and A10 covers a failed record; (b) the system keeps the order and sends a correcting record when A7 happens; (c) the system sends the record first and A7 is accepted.
 
 **Answer:** The creation of audit record happens after the deletion completed successfully  
 **Answered by:** Corneil du Plessis, 2026-12-09  
+**Resolved in:** UC-006 step 5, UC-006 BR-005, UC-004 A12  
 
 ## OQ-267: How does the daily removal of stale subscriptions fit the trigger and the actor of UC-006?
 
@@ -3820,3 +3821,75 @@ The user said that a request parameter with the kebab case name of an event fiel
 **Answer:** Confirmed  
 **Answered by:** Corneil du Plessis, 2026-12-14  
 **Resolved in:** UC-002 BR-018, UC-002 A4  
+
+## OQ-356: Does each run of UC-008 read the last N messages of a topic, or always the last 2?
+
+**Element:** UC-008 BR-008  
+**Raised by:** /use-case-spec, 2026-12-14  
+**Blocking:** No  
+**Status:** Answered  
+**Assumed:** Each run reads the last N messages of each topic, with the same N as the map. N is 2 by default.  
+
+The user said that the number of events tracked for the calculation of the ingestion duration is 2 by default and can be configured globally. BR-008 also said that each run reads the last 2 messages of each topic. Readings: (a) the run reads the last N messages; (b) the run always reads the last 2 messages and only the map holds N.
+
+**Answer:** Confirmed  
+**Answered by:** Corneil du Plessis, 2026-12-15  
+
+## OQ-357: What happens to other listeners of a subscription that a registration recreates?
+
+**Element:** UC-004 BR-004  
+**Raised by:** /use-case-spec, 2026-12-15  
+**Blocking:** No  
+**Status:** Resolved  
+**Assumed:** The system deletes the subscription and creates it again at the age, and sends the audit record with the change type CREATE. A listener with the same subscription name continues on the new subscription.  
+
+The user said that the Subscriber can ask to recreate the subscriptions when the listener starts, and that the default is to use the existing subscription as it is. Listeners with the same subscriber name and the same query share one subscription (BR-003). A deletion can affect them. Readings: (a) the system deletes the subscription and the other listeners continue on the new one; (b) the system rejects the recreation while another listener uses the subscription; (c) the recreation applies to the listener that asks only.
+
+**Answer:** A DELETE and a CREATE will be sent with a re-creation.  
+Existing listeners with same name will continue with the same subscription.  
+**Answered by:** Corneil du Plessis, 2026-12-15  
+  
+**Resolved in:** UC-004 A12, UC-004 BR-004, UC-004 BR-023  
+
+## OQ-358: How does the system send the audit record, when its field names have hyphens?
+
+**Element:** UC-004 BR-023  
+**Raised by:** /use-case-implement, 2026-12-15  
+**Blocking:** No  
+**Status:** Open  
+**Assumed:** The library sends the audit record as a JSON string with the schema STRING. The sink of the audit topic has `schemaEnable: false`. The other sinks keep `schemaEnable: true`.  
+
+The audit record uses the names `change-type`, `event-subscription`, `event-types` and `correlation-id`. A JSON schema of Avro does not permit a hyphen in a name, so the sink cannot read the record with a schema. The design note sets `schemaEnable: true` for each sink. Readings: (a) the audit topic has no schema, the library sends the record as a JSON string and the sink of the audit topic has `schemaEnable: false`; (b) the names in the index and in the record change to names without a hyphen.
+
+
+## OQ-359: What does the retry limit count?
+
+**Element:** UC-004 BR-008  
+**Raised by:** /use-case-implement, 2026-12-15  
+**Blocking:** No  
+**Status:** Open  
+**Assumed:** The first call does not count. A retry limit of 3 gives 4 calls in total, and the event delivery with the status DEAD_LETTERED has the attempt number 4.  
+
+BR-008 says that the system tries again until the retry limit of the event type. The text does not say if the first call counts. Readings: (a) the first call and then up to the retry limit of retries, so a limit of 3 gives 4 calls; (b) a limit of 3 gives 3 calls in total.
+
+
+## OQ-360: What happens to a message that is not a valid event?
+
+**Element:** UC-004 step 6  
+**Raised by:** /use-case-implement, 2026-12-15  
+**Blocking:** No  
+**Status:** Open  
+**Assumed:** The library moves the message to the dead-letter topic, acknowledges it, logs an error and publishes an observability record with the outcome FAILED. It creates no event delivery.  
+
+A11 handles an event type that the registry does not hold. No flow handles a message in the event log that has no readable event, for example a message that another program published. The event delivery needs an event identity, which such a message does not have. Readings: (a) the library moves the message to the dead-letter topic, acknowledges it and logs an error, with no event delivery; (b) the library stops the listener; (c) the library acknowledges the message and logs an error.
+
+
+## OQ-361: Which type of subscription do listeners that share a subscription use?
+
+**Element:** UC-004 BR-003  
+**Raised by:** /use-case-implement, 2026-12-15  
+**Blocking:** No  
+**Status:** Open  
+**Assumed:** The library uses a failover subscription. One listener of a subscription receives the events in order, and another takes over when it stops.  
+
+BR-003 says that listeners with the same subscriber name and the same query share the subscription and its events. BR-005 says that the function receives the events in the order of the subscription. A shared Pulsar subscription splits the events between the listeners and does not keep the order. Readings: (a) a failover subscription: one listener receives the events, the others wait and take over; (b) a shared subscription: the listeners split the events, without order.

@@ -29,7 +29,7 @@ UC-006 is one maintenance goal of the Platform Operator, the upkeep of what the 
 2. System lists each subscription. The list shows the topic, the query identity, the Subscriber identity and the time of the last activity. It also shows whether a reader is attached and the number of messages that the Subscriber has not acknowledged. It marks the subscriptions that were idle longer than their stale period.
 3. Platform Operator selects the stale subscriptions to delete.
 4. System checks each selected subscription. It checks that the subscription belongs to a query, that no reader is attached and that it is still idle longer than its stale period. It skips each subscription that fails a check (A2, A3).
-5. System deletes each subscription that passed the checks, with its unacknowledged messages. Before each deletion, it sends the audit record with the change type DELETE (UC-003 BR-015, BR-005). When it cannot send the record, the request fails (A10). When a deletion fails, it logs the error and continues with the next subscription (A7).
+5. System deletes each subscription that passed the checks, with its unacknowledged messages. After each deletion completes, it sends the audit record with the change type DELETE (UC-003 BR-015, BR-005). When it cannot send the record, the request fails (A10). When a deletion fails, it logs the error and continues with the next subscription (A7).
 6. Platform Operator asks for the retention, the message deletion and the stale periods.
 7. System lists the global values from the configuration and the overrides. It lists the retention, the message deletion and the stale period of the 'regulated' namespace. It lists the global stale period and the overrides of the event types for the stale period and the retention. It marks the overrides that the Platform Operator can change.
 8. Platform Operator changes any event type override of the stale period or of the retention.
@@ -146,7 +146,7 @@ UC-006 is one maintenance goal of the Platform Operator, the upkeep of what the 
 - The system never deletes a subscription to which a reader is attached
 - The system never deletes a subscription of the sink or of another component
 - The system never changes the retention or the message deletion of a topic in the event log namespace
-- The system never changes an event type override or deletes a subscription without its audit record
+- The system never changes an event type override without its audit record. When the system cannot send the record of a deleted subscription, it reports the subscription (A10)
 - The system never deletes an event of the event log before the retention of its topic ends
 - The system deletes no index data to stay within the configured amount
 
@@ -170,7 +170,7 @@ The retention, the message deletion and the stale period of the 'regulated' name
 
 ### BR-005: Record of the Change
 
-The system sends an audit record for every deletion of a subscription and for every change of an event type override. The actor of each record is `system`. The use case keeps no identity of the Platform Operator (OQ-230). When the system cannot send the record, the whole request fails (OQ-229, UC-001 BR-017). The daily removal of BR-009 then keeps the subscription and logs the error. The record of a deletion is sent to the subscription change index with the change type DELETE or TIMEOUT (FR-125, OQ-199). The record of a change of an override is the audit record of the event type with the change type UPDATE (FR-124). The global values of the 'regulated' namespace are configuration properties of the application, and the namespaces are configured in Pulsar. A change of them is a change of the configuration, and the system records none (OQ-219, OQ-223).
+The system sends an audit record for every deletion of a subscription and for every change of an event type override. The actor of each record is `system`. The use case keeps no identity of the Platform Operator (OQ-230). When the system cannot send the record, the whole request fails (OQ-229, UC-001 BR-017). The daily removal of BR-009 then logs the error. The record of a deletion is sent to the subscription change index with the change type DELETE or TIMEOUT (FR-125, OQ-199). The record of a change of an override is the audit record of the event type with the change type UPDATE (FR-124). The global values of the 'regulated' namespace are configuration properties of the application, and the namespaces are configured in Pulsar. A change of them is a change of the configuration, and the system records none (OQ-219, OQ-223).
 
 ### BR-006: Stale Period
 
