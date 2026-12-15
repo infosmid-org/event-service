@@ -2,7 +2,9 @@ package org.infosmid.event.listener;
 
 import java.time.Clock;
 import java.util.Collections;
+import java.util.ArrayList;
 import java.util.IdentityHashMap;
+import java.util.List;
 import java.util.Map;
 
 import io.micrometer.observation.ObservationRegistry;
@@ -11,15 +13,21 @@ import org.infosmid.event.config.EventProperties;
 import org.infosmid.event.model.EventListener;
 import org.infosmid.event.model.EventRegistry;
 import org.infosmid.event.model.InvalidListenerException;
+import org.infosmid.event.model.Listener;
 import org.infosmid.event.model.SubscriptionNotCreatedException;
 import org.infosmid.event.service.EventIdentities;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.SmartInitializingSingleton;
+import org.springframework.context.ApplicationContext;
 import org.springframework.context.ApplicationListener;
 import org.springframework.context.event.ContextClosedEvent;
 import org.springframework.pulsar.core.PulsarAdministration;
+import org.springframework.core.MethodIntrospector;
+import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.pulsar.core.PulsarTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.util.ClassUtils;
 
 /**
  * UC-004: registers the listeners of the Subscriber. For each listener it checks the query,
@@ -28,7 +36,8 @@ import org.springframework.stereotype.Service;
  * it and when the application closes. The durable subscription stays.
  */
 @Service
-public class EventListenerService implements ApplicationListener<ContextClosedEvent> {
+public class EventListenerService
+        implements ApplicationListener<ContextClosedEvent>, SmartInitializingSingleton {
 
     private static final Logger log = LoggerFactory.getLogger(EventListenerService.class);
 
@@ -40,6 +49,7 @@ public class EventListenerService implements ApplicationListener<ContextClosedEv
     private final Deliveries deliveries;
     private final PulsarClient client;
     private final ObservationRegistry observations;
+    private final ApplicationContext context;
 
     // The key is the listener object. Two listeners can have one subscription (UC-004 BR-003).
     private final Map<EventListener, ListenerRun> registeredListeners =
@@ -48,7 +58,8 @@ public class EventListenerService implements ApplicationListener<ContextClosedEv
     EventListenerService(EventRegistry registry, EventProperties eventProperties,
             ListenerProperties listenerProperties, PulsarAdministration administration,
             PulsarClient client, PulsarTemplate<byte[]> template, EventIdentities identities,
-            Clock clock, ObservationRegistry observations) {
+            Clock clock, ObservationRegistry observations,
+            ApplicationContext context) {
         this.registry = registry;
         this.eventProperties = eventProperties;
         this.listenerProperties = listenerProperties;
@@ -57,6 +68,47 @@ public class EventListenerService implements ApplicationListener<ContextClosedEv
         this.deliveries = new Deliveries(template, identities, clock);
         this.client = client;
         this.observations = observations;
+        this.context = context;
+    }
+
+    @Override
+    public void afterSingletonsInstantiated() {
+        configure();
+    }
+
+    /**
+     * UC-004 BR-028: registers the listeners of the application. It registers each bean that is
+     * a listener, and each function with the {@link Listener} marker in a bean (BR-027).
+     *
+     * @throws InvalidListenerException when a registration is not permitted (A1). The start of
+     *                                  the application stops
+     */
+    // UC-004 BR-028: The system registers each listener bean and each marked function at start.
+    public void configure() {
+        var found = new ArrayList<>(context.getBeansOfType(EventListener.class).values());
+        found.addAll(markedFunctions());
+        found.forEach(this::addListener);
+    }
+
+    private List<EventListener> markedFunctions() {
+        var found = new ArrayList<EventListener>();
+        for (var name : context.getBeanNamesForType(Object.class)) {
+            var type = context.getType(name);
+            if (type == null || name.startsWith("scopedTarget.") || !context.isSingleton(name)
+                    || type.getName().startsWith("org.springframework.")) {
+                continue;
+            }
+            var methods = MethodIntrospector.selectMethods(ClassUtils.getUserClass(type),
+                    (MethodIntrospector.MetadataLookup<Listener>) method ->
+                            AnnotatedElementUtils.findMergedAnnotation(method, Listener.class));
+            if (!methods.isEmpty()) {
+                var bean = context.getBean(name);
+                // UC-004 BR-027: The system creates one listener for each marked function.
+                methods.forEach((method, marker) ->
+                        found.add(SimpleEventListener.of(bean, method, marker)));
+            }
+        }
+        return found;
     }
 
     /**
