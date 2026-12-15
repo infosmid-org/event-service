@@ -10,6 +10,7 @@
 **Status:** Approved  
 
 **Requirements:** [FR-001, FR-003, FR-004, FR-006, FR-011, FR-012, FR-013, FR-014, FR-016, FR-017, FR-018, FR-019, FR-020, FR-028, FR-091, FR-126, FR-128, FR-134, NFR-004, NFR-009, NFR-011, NFR-014, C-008, C-009, C-010, C-020](../requirements.md)
+**Layers:** API
 
 ## Preconditions
 
@@ -25,7 +26,7 @@
 5. System sets the publish time of the event.
 6. System places the event in the event log of the topic, with the correlation identity as the key, and waits for the acknowledgement (BR-014).
 7. System adds the event to the map of the last events of its topic (UC-008 BR-008).
-8. System confirms to Event Producer that the event log has acknowledged the event, and returns the event identity.
+8. System confirms to Event Producer that the event log has acknowledged the event, and returns the complete event as it published the event (BR-019).
 
 ## Alternative Flows
 
@@ -99,7 +100,7 @@ _When the send timeout passes before space is free, A7 applies._
 
 ### A12: Field Is Not Valid
 
-**Trigger:** A request parameter has a percent code that is not valid, a field breaks a rule of its form, the request gives a field two times, or a repeated property has a value with a comma (step 2 or step 3, BR-002, BR-003, BR-016, BR-018)  
+**Trigger:** A field breaks a rule of its form, the request gives a field two times, or a repeated property has a value with a comma (step 2 or step 3, BR-002, BR-003, BR-016, BR-018)  
 **Flow:**
 
 1. System rejects the event as input that is not valid and names the field or the property.
@@ -110,10 +111,10 @@ _When the send timeout passes before space is free, A7 applies._
 ### Success Postconditions
 
 - The event log of the topic holds the event with all its fields, including the version of its event type, in the order of publication within its partition
-- The event log keeps the event for the retention of its topic, and no application can change or delete it
+- The event log keeps the event for the retention of its topic, and the system offers no way for an Event Producer or a Subscriber to change or delete it
 - The system has published one observability record for this execution (BR-015)
-- The map of the last events of the topic holds the event, and it holds no more than the last 2 events of the topic (UC-008 BR-008)
-- Event Producer holds the event identity from the confirmation
+- The map of the last events of the topic holds the event, and it holds no more than the last N events of the topic (UC-008 BR-008)
+- Event Producer holds the complete event, with its event identity, from the confirmation
 
 ### Failure Postconditions
 
@@ -138,7 +139,7 @@ Each event carries an occurred time and a publish time. The system determines th
 
 ### BR-003: Properties Are Strings
 
-Each property value is a string. When a request gives a property two times or more, its value is the values in the order of the request, separated by commas. Such a property is not valid when one of its values contains a comma (A12). UC-004 BR-019 defines how a query compares a property value.
+Each property value is a string. When a request gives a property two times or more, its value is the values separated by commas. The order of the request parameters does not matter, so the order of the values in the property is not defined. Such a property is not valid when one of its values contains a comma (A12). UC-004 BR-019 defines how a query compares a property value.
 
 ### BR-004: Order Within a Topic
 
@@ -178,7 +179,7 @@ Only the owner of an event type publishes events of that type (FR-091). The syst
 
 ### BR-013: Map of Last Events
 
-The system adds an event to the map of its topic after the event log acknowledges the event. The map keeps the last 2 events of each topic. UC-008 BR-008 defines the map. The map is in memory, and the event log stays the only record of the event.
+The system adds an event to the map of its topic after the event log acknowledges the event. The map keeps the last N events of each topic. UC-008 BR-008 defines the map and the value of N, which is 2 by default. The map is in memory, and the event log stays the only record of the event.
 
 ### BR-014: Synchronous Publish
 
@@ -197,7 +198,7 @@ The system publishes one observability record for each execution of this use cas
 
 A publish request must specify a producer in the request parameter `producer`. A request without it is input that is missing (A2). This parameter is the only producer name, and the system records it in the field `producer` of the event. A producer name contains no `:`, no `/` and no whitespace, and has a maximum of 100 characters (A12).
 
-The system reads the request parameters before these checks. A request parameter with a percent code that is not valid makes the request not valid (A12). The system rejects it before the first check.
+The system reads the request parameters with the standard URL decoder before these checks. The system makes no check of its own for a percent code.
 
 The system checks in this order, and applies the first flow that fails:
 
@@ -226,3 +227,19 @@ The system converts the name of each event field to kebab case: `event-id`, `eve
 The system sets `event-id`, `event-version`, `published-at` and `ingested-at` itself, and the payload is the content of the request. A request that gives `event-id`, `event-version`, `published-at`, `ingested-at`, `properties` or `payload` as a request parameter is not valid (A4). Only the four request parameters above give an event field: `event-type`, `producer`, `correlation-id` and `occurred-at`.
 
 The system converts the name of each other request parameter to lower camel case: it removes each hyphen and writes the letter after it in upper case. The result is the name of a property (BR-003, BR-009). For example, `order-number` gives the property `orderNumber`. Two parameters that give the same name after the conversion are one property (BR-003). A request that gives one of the four parameters above two times is not valid (A12).
+
+### BR-019: Confirmation With the Complete Event
+
+The confirmation holds the event as the system placed it in the event log. It has these fields of the entity EVENT:
+
+- `event_id`
+- `event_type`
+- `event_version`
+- `producer`
+- `correlation_id`
+- `occurred_at`
+- `published_at`
+- `properties`
+- `payload`
+
+The values are the values that the system placed in the event log. This includes the values that the system set itself (BR-002). The confirmation has no `payload` field when the event has no payload (BR-017). It does not have `ingested_at`, because the ingest pipeline of the index sets it later (FR-127).
