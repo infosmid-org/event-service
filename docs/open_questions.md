@@ -3893,3 +3893,14 @@ A11 handles an event type that the registry does not hold. No flow handles a mes
 **Assumed:** The library uses a failover subscription. One listener of a subscription receives the events in order, and another takes over when it stops.  
 
 BR-003 says that listeners with the same subscriber name and the same query share the subscription and its events. BR-005 says that the function receives the events in the order of the subscription. A shared Pulsar subscription splits the events between the listeners and does not keep the order. Readings: (a) a failover subscription: one listener receives the events, the others wait and take over; (b) a shared subscription: the listeners split the events, without order.
+
+
+## OQ-362: Is the subscriber name of the marker required?
+
+**Element:** UC-004 BR-027  
+**Raised by:** /use-case-spec, 2026-12-15  
+**Blocking:** No  
+**Status:** Open  
+**Assumed:** The subscriber name is the main value of the marker and has no default. A marker without it is not valid (A1).  
+
+The request says that the main value of the marker is the subscriber name. BR-018 requires a subscriber name in each registration. A default name, for example the name of the function, is also possible. The use case takes the safer reading, so two functions never share a subscription by chance (BR-003).

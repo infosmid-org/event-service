@@ -20,7 +20,7 @@
 
 ## Main Success Scenario
 
-1. Subscriber registers a listener with a subscriber name, a function, a query, a batch size and, when needed, the indication to recreate the subscription (BR-004, BR-018).
+1. Subscriber registers a listener with a subscriber name, a function, a query, a batch size and, when needed, the indication to recreate the subscription (BR-004, BR-018, BR-027, BR-028).
 2. System checks the subscriber name, that the query is complete, and that each criterion, expression and batch size is valid (BR-018, BR-019).
 3. System determines the one topic of the query from its registry copy and checks the age (BR-020, BR-021).
 4. System creates the durable subscription of the query, with its start at the age, and sends the audit record (BR-003, BR-023). When the subscription exists, the system uses it (A9), or recreates it when the registration asks for this (A12).
@@ -37,7 +37,7 @@
 
 ### A1: Query Is Not Valid
 
-**Trigger:** The registration lacks a part, or has a subscriber name, criterion, expression, event type, topic, age or batch size that is not permitted (step 2 or step 3)  
+**Trigger:** The registration lacks a part, or has a subscriber name, criterion, expression, event type, topic, age, batch size or marked function that is not permitted (step 2 or step 3)  
 **Flow:**
 
 1. System rejects the registration and names the part that is not permitted.
@@ -309,3 +309,28 @@ The library checks the entries with the rules of UC-001, and the service of the 
 ### BR-026: Expression Error
 
 When an expression gives an error on a message, the delivery fails (A10). The library logs the expression, the message as JSON and the error. It also publishes the error to observability, with the outcome FAILED. It does this at each attempt.
+
+### BR-027: Registration by Marker
+
+The Subscriber can mark a function as a listener, instead of it giving all the parts in code. The system then registers the function with the query that the marker gives. The marker has these values:
+
+- the subscriber name, which is the main value of the marker and is required
+- optionally the topic
+- optionally the event types, as a list of names
+- optionally the age, as text
+- optionally the indication to recreate the subscription (BR-004)
+
+The age is text in one of two forms. The simple form is a number and a unit, for example `30s`, `5m`, `2h` or `1d`. A number without a unit is in ms. The second form is an ISO-8601 duration, for example `PT30S`. The system rejects an age that has neither form (A1).
+
+The marker is valid only on a function that has the same parameter and result as the function of a listener: it takes one event and gives one result. The system rejects a marked function with another parameter or result, and names it (A1).
+
+A marker has no correlation identity, property criteria, expressions or batch size. So the query has none of these, and a batch holds one event (BR-007). A value that the marker does not give has the default of BR-018. The system applies BR-018, BR-019, BR-020 and BR-021 to the values of a marker in the same way as to any other registration.
+
+### BR-028: Registration at Start
+
+The application can give listeners in two ways. The system finds both ways when the application starts, and registers each listener that it finds:
+
+- Each component of the application that is a listener is registered as it is.
+- Each function with the marker (BR-027) in a component of the application is registered with the query of its marker. The system calls this function for each event that passes the query.
+
+The system applies the rules of this use case to each registration in the same way (BR-018). A registration that is not valid stops the start of the application, and the system names the component and the function (A1).
