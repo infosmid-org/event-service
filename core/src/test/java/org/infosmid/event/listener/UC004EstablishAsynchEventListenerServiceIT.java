@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 
+import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
@@ -31,6 +32,7 @@ import org.infosmid.event.model.EventListener;
 import org.infosmid.event.model.EventResult;
 import org.infosmid.event.model.EventService;
 import org.infosmid.event.model.InvalidListenerException;
+import org.infosmid.event.model.Listener;
 import org.infosmid.event.model.PropertyCriterion;
 import org.infosmid.event.model.PropertyOperator;
 import org.infosmid.event.pulsar.EventLog;
@@ -40,6 +42,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -58,7 +62,9 @@ import org.springframework.pulsar.core.PulsarAdministration;
  * <p>Not covered: A2 and A6 need a Pulsar that fails, and the containers are shared.
  */
 @SpringBootTest
-@Import({ TestcontainersConfiguration.class, UC004EstablishAsynchEventListenerServiceIT.Records.class })
+@Import({ TestcontainersConfiguration.class, UC004EstablishAsynchEventListenerServiceIT.Records.class,
+        UC004EstablishAsynchEventListenerServiceIT.MarkedFunctions.class,
+        UC004EstablishAsynchEventListenerServiceIT.ListenerBean.class })
 class UC004EstablishAsynchEventListenerServiceIT {
 
     private static final String NS = "persistent://public/default/";
@@ -91,7 +97,7 @@ class UC004EstablishAsynchEventListenerServiceIT {
     @Autowired
     private Recorder recorder;
 
-    private final List<Probe> started = new ArrayList<>();
+    private final List<EventListener> started = new ArrayList<>();
 
     private String subscriber;
 
@@ -633,6 +639,184 @@ class UC004EstablishAsynchEventListenerServiceIT {
         assertThat(recorder.count("event.listener.call", "SUCCESS")).isPositive();
     }
 
+    // ----- Registration by marker and at start (BR-027, BR-028) -----
+
+    @Test
+    @UseCase(id = "UC-004", businessRules = { "BR-027", "BR-028" })
+    void registers_a_function_with_the_marker_at_start() {
+        var id = publish(CREATED, Map.of());
+
+        await().atMost(WAIT).untilAsserted(() -> assertThat(MarkedFunctions.ids).contains(id));
+    }
+
+    @Test
+    @UseCase(id = "UC-004", businessRules = { "BR-027", "BR-003", "BR-023" })
+    void the_audit_record_holds_the_values_of_the_marker() throws Exception {
+        var listener = marked("auditedTypes");
+        service.addListener(listener);
+        started.add(listener);
+
+        await().atMost(WAIT).untilAsserted(() -> assertThat(auditRows("audited-types-")).isNotEmpty());
+        @SuppressWarnings("unchecked")
+        var subscription = (Map<String, Object>) auditRows("audited-types-").getFirst()
+                .get("event-subscription");
+        assertThat(subscription).containsEntry("topic", "uc001-orders");
+        assertThat(subscription.get("event-types")).asList().containsExactly(CREATED);
+        assertThat(subscription).doesNotContainKeys("correlation-id", "properties", "expressions");
+    }
+
+    @Test
+    @UseCase(id = "UC-004", businessRules = { "BR-027", "BR-021" })
+    void gives_the_age_of_the_marker_to_the_subscription() throws Exception {
+        var listener = marked("auditedAge");
+        service.addListener(listener);
+        started.add(listener);
+
+        await().atMost(WAIT).untilAsserted(() -> assertThat(auditRows("audited-age-")).isNotEmpty());
+        @SuppressWarnings("unchecked")
+        var subscription = (Map<String, Object>) auditRows("audited-age-").getFirst()
+                .get("event-subscription");
+        assertThat(subscription).containsEntry("topic", "uc001-orders").containsKey("age");
+    }
+
+    @Test
+    @UseCase(id = "UC-004", businessRules = { "BR-028" })
+    void registers_a_bean_that_is_a_listener_at_start() throws Exception {
+        var id = publish(CREATED, Map.of());
+
+        await().atMost(WAIT).untilAsserted(() -> assertThat(ListenerBean.ids).contains(id));
+    }
+
+    @Test
+    @UseCase(id = "UC-004", businessRules = { "BR-027", "BR-007" })
+    void a_marked_function_has_the_defaults_of_the_registration() throws Exception {
+        var listener = marked("everything");
+
+        assertThat(listener.subscriber()).isEqualTo("name");
+        assertThat(listener.topic()).contains("uc001-orders");
+        assertThat(listener.eventTypes()).containsExactlyInAnyOrder(CREATED, CANCELLED);
+        assertThat(listener.age()).isEqualTo(Duration.ofMinutes(5));
+        assertThat(listener.replaySubscription()).isTrue();
+        var minimal = marked("minimal");
+        assertThat(minimal.topic()).isEmpty();
+        assertThat(minimal.eventTypes()).isEmpty();
+        assertThat(minimal.age()).isEqualTo(Duration.ZERO);
+        assertThat(minimal.replaySubscription()).isFalse();
+        assertThat(minimal.batchSize()).isEqualTo(1);
+        assertThat(minimal.correlationId()).isEmpty();
+        assertThat(minimal.properties()).isEmpty();
+        assertThat(minimal.expressions()).isEmpty();
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "30s,PT30S", "5m,PT5M", "2h,PT2H", "1d,PT24H", "PT30S,PT30S", "250,PT0.25S" })
+    @UseCase(id = "UC-004", businessRules = { "BR-027" })
+    void reads_the_age_as_a_simple_duration_or_an_iso_duration(String text, String expected)
+            throws Exception {
+        assertThat(markedWithAge(text).age()).isEqualTo(Duration.parse(expected));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "soon", "5 minutes", "PT", "-" })
+    @UseCase(id = "UC-004", scenario = "A1: Query Is Not Valid", businessRules = { "BR-027" })
+    void rejects_an_age_that_has_neither_form(String text) {
+        assertThatThrownBy(() -> markedWithAge(text)).isInstanceOf(InvalidListenerException.class)
+                .hasMessageContaining(text).hasMessageContaining("markedWithAge");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "noParameter", "wrongParameter", "twoParameters", "noResult",
+            "wrongResult", "staticFunction" })
+    @UseCase(id = "UC-004", scenario = "A1: Query Is Not Valid", businessRules = { "BR-027" })
+    void rejects_a_marked_function_with_another_signature(String name) {
+        assertThatThrownBy(() -> marked(name)).isInstanceOf(InvalidListenerException.class)
+                .hasMessageContaining(name);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "withoutSubscriber", "twoSubscribers" })
+    @UseCase(id = "UC-004", scenario = "A1: Query Is Not Valid", businessRules = { "BR-027" })
+    void rejects_a_marker_without_one_subscriber_name(String name) {
+        assertThatThrownBy(() -> marked(name)).isInstanceOf(InvalidListenerException.class)
+                .hasMessageContaining(name);
+    }
+
+    @Test
+    @UseCase(id = "UC-004", businessRules = { "BR-027" })
+    void accepts_the_subscriber_name_as_value_and_as_subscriber() throws Exception {
+        assertThat(marked("sameName").subscriber()).isEqualTo("same");
+        assertThat(marked("namedSubscriber").subscriber()).isEqualTo("named");
+    }
+
+    @Test
+    @UseCase(id = "UC-004", scenario = "A3: Registered Function Fails", businessRules = { "BR-027" })
+    void passes_the_result_and_the_exception_of_a_marked_function() throws Exception {
+        var event = new Event("e1", CREATED, 1, "shop", "c1", Instant.now(), Instant.now(),
+                Map.of(), null);
+
+        assertThat(marked("minimal").processEvent(event)).isEqualTo(EventResult.DISCARD);
+        assertThatThrownBy(() -> marked("failing").processEvent(event))
+                .isInstanceOf(IllegalStateException.class).hasMessage("the function fails");
+    }
+
+    private static SimpleEventListener marked(String name) throws Exception {
+        return fromMethod(Samples.class.getDeclaredMethod(name, parameters(name)));
+    }
+
+    private static SimpleEventListener markedWithAge(String text) throws Exception {
+        var method = Samples.class.getDeclaredMethod("markedWithAge", Event.class);
+        var marker = method.getAnnotation(Listener.class);
+        return SimpleEventListener.of(new Samples(), method, new Listener() {
+            @Override
+            public Class<? extends java.lang.annotation.Annotation> annotationType() {
+                return Listener.class;
+            }
+
+            @Override
+            public String value() {
+                return marker.value();
+            }
+
+            @Override
+            public String subscriber() {
+                return "";
+            }
+
+            @Override
+            public String topic() {
+                return "";
+            }
+
+            @Override
+            public String[] eventTypes() {
+                return new String[0];
+            }
+
+            @Override
+            public String age() {
+                return text;
+            }
+
+            @Override
+            public boolean replaySubscription() {
+                return false;
+            }
+        });
+    }
+
+    private static SimpleEventListener fromMethod(Method method) {
+        return SimpleEventListener.of(new Samples(), method, method.getAnnotation(Listener.class));
+    }
+
+    private static Class<?>[] parameters(String name) {
+        return switch (name) {
+            case "noParameter" -> new Class<?>[0];
+            case "wrongParameter" -> new Class<?>[] { String.class };
+            case "twoParameters" -> new Class<?>[] { Event.class, String.class };
+            default -> new Class<?>[] { Event.class };
+        };
+    }
+
     // ----- Helpers -----
 
     private Probe probe() {
@@ -668,11 +852,15 @@ class UC004EstablishAsynchEventListenerServiceIT {
 
     @SuppressWarnings({ "unchecked", "rawtypes" })
     private List<Map<String, Object>> auditRows() throws Exception {
+        return auditRows(subscriber + "-");
+    }
+
+    private List<Map<String, Object>> auditRows(String prefix) throws Exception {
         elasticsearch.indices().refresh(r -> r.index("subscription-changes"));
         var response = elasticsearch.search(s -> s.index("subscription-changes").size(50)
                 .sort(o -> o.field(f -> f.field("id").order(SortOrder.Asc)))
                 .query(q -> q.prefix(p -> p.field("event-subscription.name")
-                        .value(subscriber + "-"))), Map.class);
+                        .value(prefix))), Map.class);
         return response.hits().hits().stream().map(h -> (Map<String, Object>) h.source())
                 .toList();
     }
@@ -881,6 +1069,136 @@ class UC004EstablishAsynchEventListenerServiceIT {
         @Bean
         Recorder uc004Recorder() {
             return new Recorder();
+        }
+    }
+
+    /** Functions with the marker, which the system registers at start (UC-004 BR-028). */
+    @TestConfiguration(proxyBeanMethods = false)
+    static class MarkedFunctions {
+
+        static final List<String> ids = new CopyOnWriteArrayList<>();
+
+        @Bean
+        MarkedFunctions uc004MarkedFunctions() {
+            return new MarkedFunctions();
+        }
+
+        @Listener(value = "marked-fn", eventTypes = CREATED)
+        EventResult onCreated(Event event) {
+            ids.add(event.eventId());
+            return EventResult.CONFIRM;
+        }
+    }
+
+    /** A bean that is a listener (UC-004 BR-028). */
+    @TestConfiguration(proxyBeanMethods = false)
+    static class ListenerBean {
+
+        static final List<String> ids = new CopyOnWriteArrayList<>();
+
+        @Bean
+        EventListener uc004BeanListener() {
+            return new EventListener() {
+                @Override
+                public String subscriber() {
+                    return "bean-fn";
+                }
+
+                @Override
+                public java.util.Set<String> eventTypes() {
+                    return java.util.Set.of(CREATED);
+                }
+
+                @Override
+                public EventResult processEvent(Event event) {
+                    ids.add(event.eventId());
+                    return EventResult.CONFIRM;
+                }
+            };
+        }
+    }
+
+    /** Functions for the checks of the marker. The system does not register this class. */
+    static final class Samples {
+
+        @Listener(value = "name", topic = "uc001-orders", eventTypes = { CREATED, CANCELLED },
+                age = "5m", replaySubscription = true)
+        EventResult everything(Event event) {
+            return EventResult.CONFIRM;
+        }
+
+        @Listener("minimal")
+        EventResult minimal(Event event) {
+            return EventResult.DISCARD;
+        }
+
+        @Listener(value = "audited-types", eventTypes = CREATED)
+        EventResult auditedTypes(Event event) {
+            return EventResult.CONFIRM;
+        }
+
+        @Listener(subscriber = "audited-age", topic = "uc001-orders", age = "1h")
+        EventResult auditedAge(Event event) {
+            return EventResult.CONFIRM;
+        }
+
+        @Listener("failing")
+        EventResult failing(Event event) {
+            throw new IllegalStateException("the function fails");
+        }
+
+        @Listener("same")
+        EventResult sameName(Event event) {
+            return EventResult.CONFIRM;
+        }
+
+        @Listener(subscriber = "named")
+        EventResult namedSubscriber(Event event) {
+            return EventResult.CONFIRM;
+        }
+
+        @Listener("x")
+        EventResult markedWithAge(Event event) {
+            return EventResult.CONFIRM;
+        }
+
+        @Listener("x")
+        EventResult noParameter() {
+            return EventResult.CONFIRM;
+        }
+
+        @Listener("x")
+        EventResult wrongParameter(String event) {
+            return EventResult.CONFIRM;
+        }
+
+        @Listener("x")
+        EventResult twoParameters(Event event, String other) {
+            return EventResult.CONFIRM;
+        }
+
+        @Listener("x")
+        void noResult(Event event) {
+        }
+
+        @Listener("x")
+        String wrongResult(Event event) {
+            return "";
+        }
+
+        @Listener("x")
+        static EventResult staticFunction(Event event) {
+            return EventResult.CONFIRM;
+        }
+
+        @Listener
+        EventResult withoutSubscriber(Event event) {
+            return EventResult.CONFIRM;
+        }
+
+        @Listener(value = "a", subscriber = "b")
+        EventResult twoSubscribers(Event event) {
+            return EventResult.CONFIRM;
         }
     }
 }
