@@ -1,0 +1,147 @@
+package org.infosmid.event.listener;
+
+import java.time.Clock;
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.Map;
+
+import io.micrometer.observation.ObservationRegistry;
+import org.apache.pulsar.client.api.PulsarClient;
+import org.infosmid.event.config.EventProperties;
+import org.infosmid.event.model.EventListener;
+import org.infosmid.event.model.EventRegistry;
+import org.infosmid.event.model.InvalidListenerException;
+import org.infosmid.event.model.SubscriptionNotCreatedException;
+import org.infosmid.event.service.EventIdentities;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationListener;
+import org.springframework.context.event.ContextClosedEvent;
+import org.springframework.pulsar.core.PulsarAdministration;
+import org.springframework.pulsar.core.PulsarTemplate;
+import org.springframework.stereotype.Service;
+
+/**
+ * UC-004: registers the listeners of the Subscriber. For each listener it checks the query,
+ * establishes the durable subscription with its audit record, and starts one thread that
+ * passes the events to the registered function. A listener stops when the Subscriber stops
+ * it and when the application closes. The durable subscription stays.
+ */
+@Service
+public class EventListenerService implements ApplicationListener<ContextClosedEvent> {
+
+    private static final Logger log = LoggerFactory.getLogger(EventListenerService.class);
+
+    private final EventProperties eventProperties;
+    private final ListenerProperties listenerProperties;
+    private final EventRegistry registry;
+    private final QueryResolver resolver;
+    private final Subscriptions subscriptions;
+    private final Deliveries deliveries;
+    private final PulsarClient client;
+    private final ObservationRegistry observations;
+
+    // The key is the listener object. Two listeners can have one subscription (UC-004 BR-003).
+    private final Map<EventListener, ListenerRun> registeredListeners =
+            Collections.synchronizedMap(new IdentityHashMap<>());
+
+    EventListenerService(EventRegistry registry, EventProperties eventProperties,
+            ListenerProperties listenerProperties, PulsarAdministration administration,
+            PulsarClient client, PulsarTemplate<byte[]> template, EventIdentities identities,
+            Clock clock, ObservationRegistry observations) {
+        this.registry = registry;
+        this.eventProperties = eventProperties;
+        this.listenerProperties = listenerProperties;
+        this.resolver = new QueryResolver(registry, eventProperties);
+        this.subscriptions = new Subscriptions(administration, clock);
+        this.deliveries = new Deliveries(template, identities, clock);
+        this.client = client;
+        this.observations = observations;
+    }
+
+    /**
+     * UC-004 steps 1 to 4: registers a listener. The listener receives events when this method
+     * returns.
+     *
+     * @throws InvalidListenerException         when a part of the registration is not
+     *                                          permitted (A1)
+     * @throws SubscriptionNotCreatedException  when the system cannot create the subscription
+     *                                          or send its audit record (A2). The Subscriber can
+     *                                          register the listener again
+     */
+    public void addListener(EventListener listener) {
+        ListenerObservations.observe(observations, ListenerObservations.REGISTER, () -> {
+            synchronized (registeredListeners) {
+                if (registeredListeners.containsKey(listener)) {
+                    return null;
+                }
+                // UC-004 BR-025: The library checks the event types with its registry copy.
+                // UC-004 steps 2 and 3: The system checks the registration and the age.
+                var query = resolver.resolve(listener);
+                var name = query.subscriptionName(listener.subscriber());
+                establish(listener, query, name);
+                var run = new ListenerRun(listener, query, name, client, registry, deliveries,
+                        listenerProperties, observations);
+                registeredListeners.put(listener, run);
+                run.start();
+            }
+            return null;
+        });
+    }
+
+    /** UC-004 steps 11 and 12: stops the listener. The system keeps the subscription. */
+    public void stopListener(EventListener listener) {
+        var run = registeredListeners.remove(listener);
+        if (run != null) {
+            run.stop();
+        }
+    }
+
+    /** UC-004 A7: The system stops each listener at shutdown. It keeps the subscriptions. */
+    @Override
+    public void onApplicationEvent(ContextClosedEvent event) {
+        handleShutdownEvent();
+    }
+
+    void handleShutdownEvent() {
+        synchronized (registeredListeners) {
+            registeredListeners.values().forEach(ListenerRun::stop);
+            registeredListeners.clear();
+        }
+    }
+
+    // UC-004 step 4, A2, A9 and A12.
+    private void establish(EventListener listener, ListenerQuery query, String name) {
+        var topic = query.fullTopic();
+        var auditTopic = eventProperties.registryDefaults().topicName(Deliveries.AUDIT_TOPIC);
+        var created = false;
+        try {
+            var exists = subscriptions.exists(topic, name);
+            if (exists && !listener.replaySubscription()) {
+                // UC-004 A9 and BR-004: The system uses the subscription at its position.
+                deliveries.audit(auditTopic, "RE-ESTABLISH", name, query);
+                return;
+            }
+            if (exists) {
+                // UC-004 A12: The system deletes the subscription, then sends the record.
+                subscriptions.delete(topic, name);
+                deliveries.audit(auditTopic, "DELETE", name, query);
+            }
+            // UC-004 BR-021: The system applies the age when it creates the subscription.
+            subscriptions.create(topic, name, query.age());
+            created = true;
+            deliveries.audit(auditTopic, "CREATE", name, query);
+        } catch (Exception e) {
+            // UC-004 A2: The system removes a subscription that it created.
+            if (created) {
+                try {
+                    subscriptions.delete(topic, name);
+                } catch (Exception removal) {
+                    log.warn("The subscription {} stays after a failed registration: {}", name,
+                            removal.toString());
+                }
+            }
+            throw new SubscriptionNotCreatedException(topic, e);
+        }
+    }
+}

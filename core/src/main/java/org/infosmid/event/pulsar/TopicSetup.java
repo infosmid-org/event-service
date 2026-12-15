@@ -48,13 +48,15 @@ public class TopicSetup {
                 createTopic(admin, topic, retention);
                 createTopic(admin, status, retention);
                 createTopic(admin, topic + ":dlq", retention);
-                createSink(admin, topic, index.events(), "event_id");
-                createSink(admin, status, index.eventDeliveries(), "id");
+                createSink(admin, topic, index.events(), "event_id", true);
+                createSink(admin, status, index.eventDeliveries(), "id", true);
             });
             // UC-001 BR-020: The audit topic is in the event log namespace and has a sink.
             var audit = properties.registryDefaults().topicName(AUDIT_TOPIC);
             createTopic(admin, audit, properties.log().maxRetention());
-            createSink(admin, audit, index.subscriptionChanges(), "id");
+            // UC-004 BR-023: The audit record has field names with hyphens. A schema of Avro
+            // does not permit them, so the audit topic has no schema and the sink reads JSON.
+            createSink(admin, audit, index.subscriptionChanges(), "id", false);
         } catch (PulsarClientException e) {
             throw new SetupException("the Pulsar administration client", e);
         }
@@ -97,14 +99,15 @@ public class TopicSetup {
         admin.topicPolicies().setRetention(topic, new RetentionPolicies(minutes, -1));
     }
 
-    private void createSink(PulsarAdmin admin, String topic, String index, String idField) {
+    private void createSink(PulsarAdmin admin, String topic, String index, String idField,
+            boolean schema) {
         var name = TopicName.get(topic);
         var sink = name.getLocalName() + "-sink";
         try {
             if (sinks(admin, name).contains(sink)) {
                 return;
             }
-            var config = sinkConfig(name, sink, index, idField);
+            var config = sinkConfig(name, sink, index, idField, schema);
             try {
                 admin.sinks().createSink(config, config.getArchive());
             } catch (PulsarAdminException e) {
@@ -123,14 +126,15 @@ public class TopicSetup {
         return admin.sinks().listSinks(topic.getTenant(), topic.getNamespacePortion());
     }
 
-    private SinkConfig sinkConfig(TopicName topic, String sink, String index, String idField) {
+    private SinkConfig sinkConfig(TopicName topic, String sink, String index, String idField,
+            boolean schema) {
         var settings = properties.sink();
         Map<String, Object> configs = new HashMap<>();
         configs.put("elasticSearchUrl", settings.elasticsearchUrl());
         configs.put("indexName", index);
         // The service creates each index with its strict mapping.
         configs.put("createIndexIfNeeded", false);
-        configs.put("schemaEnable", true);
+        configs.put("schemaEnable", schema);
         configs.put("keyIgnore", true);
         // The index keeps the payload as the event producer sends it (FR-038).
         configs.put("stripNulls", false);

@@ -8,7 +8,7 @@ import org.springframework.stereotype.Component;
 
 /** Creates event identities as UUID version 7, which sorts by time. */
 @Component
-class EventIdentities {
+public class EventIdentities {
 
     private final SecureRandom random = new SecureRandom();
     private final Clock clock;
@@ -21,7 +21,7 @@ class EventIdentities {
 
     // UC-002 BR-001: An event identity is unique, permanent and sorts by time.
     // UC-002 BR-006: The identity is the key. It does not come from the log position.
-    synchronized String next() {
+    public synchronized String next() {
         long now = clock.millis();
         if (now > millis) {
             millis = now;
