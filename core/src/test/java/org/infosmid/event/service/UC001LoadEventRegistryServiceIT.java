@@ -153,7 +153,7 @@ class UC001LoadEventRegistryServiceIT {
         var changes = elasticsearch.indices()
                 .getMapping(r -> r.index("subscription-changes"))
                 .get("subscription-changes").mappings().properties();
-        assertThat(changes.get("event-subscription")._kind())
+        assertThat(changes.get("event_subscription")._kind())
                 .isEqualTo(Property.Kind.Object);
     }
 
@@ -456,12 +456,12 @@ class UC001LoadEventRegistryServiceIT {
                 "status_topic", "subscriber_id", "subscription", "status", "acknowledged",
                 "attempt", "reason", "status_at", "ingested_at");
         assertThat(fields("subscription-changes")).containsExactlyInAnyOrder("id",
-                "timestamp", "change-type", "event-subscription", "ingested_at");
+                "timestamp", "change_type", "event_subscription", "ingested_at");
         var subscription = elasticsearch.indices()
                 .getMapping(r -> r.index("subscription-changes")).get("subscription-changes")
-                .mappings().properties().get("event-subscription").object().properties();
+                .mappings().properties().get("event_subscription").object().properties();
         assertThat(subscription.keySet()).containsExactlyInAnyOrder("name", "topic",
-                "event-types", "age", "correlation-id", "properties", "expressions");
+                "event_types", "age", "correlation_id", "properties", "expressions");
     }
 
     private java.util.Set<String> fields(String index) throws IOException {
