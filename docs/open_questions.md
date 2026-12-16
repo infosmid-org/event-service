@@ -2635,7 +2635,8 @@ A1 covers an event type with no valid registry entry. UC-001 A10 and the DISABLE
 **Element:** UC-003 A6  
 **Raised by:** Corneil du Plessis, 2026-12-09  
 **Blocking:** No  
-**Status:** Answered  
+**Status:** Resolved  
+**Resolved in:** UC-003 A6  
 
 A6 creates a new subscription and does not send the audit record. Step 4, BR-015 and the failure postcondition require the record on a creation. A6 also repeats the creation of step 4. Readings: (a) A6 continues at step 4 and does not repeat the creation; (b) A6 sends its own record with the change type RE-ESTABLISH.
 
@@ -2647,7 +2648,8 @@ A6 creates a new subscription and does not send the audit record. Step 4, BR-015
 **Element:** UC-003 A15  
 **Raised by:** Corneil du Plessis, 2026-12-09  
 **Blocking:** No  
-**Status:** Answered  
+**Status:** Resolved  
+**Resolved in:** UC-003 A15  
 
 A15 deletes a subscription and sends the DELETE audit record. A10 covers the failure of the CREATE record only. The failure postcondition says that no subscription exists without its audit record, and nothing says what happens to a subscription that the system deletes without a record. Readings: (a) the deletion is rolled back and the request fails; (b) the deletion stays and the failure is logged; (c) the system sends the record first, as in UC-006 step 5.
 
@@ -2659,7 +2661,8 @@ A15 deletes a subscription and sends the DELETE audit record. A10 covers the fai
 **Element:** UC-003 step 1  
 **Raised by:** Corneil du Plessis, 2026-12-09  
 **Blocking:** No  
-**Status:** Answered  
+**Status:** Resolved  
+**Resolved in:** UC-003 BR-009  
 
 The Requirements line links FR-099 (who may query which topic). No step checks that the Subscriber may read the topic and no flow handles a refusal. UC-004 has such a flow (A8). BR-009 limits the Subscriber to its own subscriptions. Readings: (a) a step and a flow check the permission, as in UC-004; (b) Pulsar refuses the read and the use case only reports it; (c) FR-099 is not a requirement of UC-003.
 
@@ -3827,13 +3830,14 @@ The user said that a request parameter with the kebab case name of an event fiel
 **Element:** UC-008 BR-008  
 **Raised by:** /use-case-spec, 2026-12-14  
 **Blocking:** No  
-**Status:** Answered  
+**Status:** Resolved  
 **Assumed:** Each run reads the last N messages of each topic, with the same N as the map. N is 2 by default.  
 
 The user said that the number of events tracked for the calculation of the ingestion duration is 2 by default and can be configured globally. BR-008 also said that each run reads the last 2 messages of each topic. Readings: (a) the run reads the last N messages; (b) the run always reads the last 2 messages and only the map holds N.
 
 **Answer:** Confirmed  
 **Answered by:** Corneil du Plessis, 2026-12-15  
+**Resolved in:** UC-008 BR-008  
 
 ## OQ-357: What happens to other listeners of a subscription that a registration recreates?
 
@@ -3856,21 +3860,30 @@ Existing listeners with same name will continue with the same subscription.
 **Element:** UC-004 BR-023  
 **Raised by:** /use-case-implement, 2026-12-15  
 **Blocking:** No  
-**Status:** Open  
+**Status:** Resolved  
 **Assumed:** The library sends the audit record as a JSON string with the schema STRING. The sink of the audit topic has `schemaEnable: false`. The other sinks keep `schemaEnable: true`.  
 
 The audit record uses the names `change-type`, `event-subscription`, `event-types` and `correlation-id`. A JSON schema of Avro does not permit a hyphen in a name, so the sink cannot read the record with a schema. The design note sets `schemaEnable: true` for each sink. Readings: (a) the audit topic has no schema, the library sends the record as a JSON string and the sink of the audit topic has `schemaEnable: false`; (b) the names in the index and in the record change to names without a hyphen.
 
+The first answer, by Corneil du Plessis on 2026-12-15, was: all attribute names should be converted to camelCase before sending to audit topics. UC-004 BR-023 took it in. The answer below replaces it.
+
+**Answer:** the attribute names in messages to topics that are kebab-case should be changed to snake_case.  
+**Answered by:** Corneil du Plessis, 2026-12-16  
+**Resolved in:** UC-004 BR-023    
 
 ## OQ-359: What does the retry limit count?
 
 **Element:** UC-004 BR-008  
 **Raised by:** /use-case-implement, 2026-12-15  
 **Blocking:** No  
-**Status:** Open  
+**Status:** Resolved  
 **Assumed:** The first call does not count. A retry limit of 3 gives 4 calls in total, and the event delivery with the status DEAD_LETTERED has the attempt number 4.  
 
 BR-008 says that the system tries again until the retry limit of the event type. The text does not say if the first call counts. Readings: (a) the first call and then up to the retry limit of retries, so a limit of 3 gives 4 calls; (b) a limit of 3 gives 3 calls in total.
+
+**Answer:** Confirmed  
+**Answered by:** Corneil du Plessis, 2026-12-15  
+**Resolved in:** UC-004 BR-008  
 
 
 ## OQ-360: What happens to a message that is not a valid event?
@@ -3878,10 +3891,14 @@ BR-008 says that the system tries again until the retry limit of the event type.
 **Element:** UC-004 step 6  
 **Raised by:** /use-case-implement, 2026-12-15  
 **Blocking:** No  
-**Status:** Open  
+**Status:** Resolved  
 **Assumed:** The library moves the message to the dead-letter topic, acknowledges it, logs an error and publishes an observability record with the outcome FAILED. It creates no event delivery.  
 
 A11 handles an event type that the registry does not hold. No flow handles a message in the event log that has no readable event, for example a message that another program published. The event delivery needs an event identity, which such a message does not have. Readings: (a) the library moves the message to the dead-letter topic, acknowledges it and logs an error, with no event delivery; (b) the library stops the listener; (c) the library acknowledges the message and logs an error.
+
+**Answer:** Confirmed  
+**Answered by:** Corneil du Plessis, 2026-12-15  
+**Resolved in:** UC-004 A13  
 
 
 ## OQ-361: Which type of subscription do listeners that share a subscription use?
@@ -3889,18 +3906,109 @@ A11 handles an event type that the registry does not hold. No flow handles a mes
 **Element:** UC-004 BR-003  
 **Raised by:** /use-case-implement, 2026-12-15  
 **Blocking:** No  
-**Status:** Open  
+**Status:** Resolved  
 **Assumed:** The library uses a failover subscription. One listener of a subscription receives the events in order, and another takes over when it stops.  
 
 BR-003 says that listeners with the same subscriber name and the same query share the subscription and its events. BR-005 says that the function receives the events in the order of the subscription. A shared Pulsar subscription splits the events between the listeners and does not keep the order. Readings: (a) a failover subscription: one listener receives the events, the others wait and take over; (b) a shared subscription: the listeners split the events, without order.
 
+**Answer:** A shared subscription.  
+**Answered by:** Corneil du Plessis, 2026-12-15  
+**Resolved in:** UC-004 BR-003, UC-004 BR-005  
 
 ## OQ-362: Is the subscriber name of the marker required?
 
 **Element:** UC-004 BR-027  
 **Raised by:** /use-case-spec, 2026-12-15  
 **Blocking:** No  
-**Status:** Open  
+**Status:** Resolved  
 **Assumed:** The subscriber name is the main value of the marker and has no default. A marker without it is not valid (A1).  
 
 The request says that the main value of the marker is the subscriber name. BR-018 requires a subscriber name in each registration. A default name, for example the name of the function, is also possible. The use case takes the safer reading, so two functions never share a subscription by chance (BR-003).
+
+**Answer:** The subscriber name is the first argument of the annotation and thus the 'default' argument but it is always required. All the other arguments are optional and should be named when used. The EventListenerService will stop configuration of an annotation doesn't have a topic or one or more eventTypes  
+**Answered by:** Corneil du Plessis, 2026-12-15  
+**Resolved in:** UC-004 BR-027  
+
+## OQ-363: Does each message get a processing record, or only an event that passes the criteria?
+
+**Element:** UC-004 BR-017  
+**Raised by:** /use-case-coverage, 2026-12-16  
+**Blocking:** Yes  
+**Status:** Resolved  
+**Assumed:** Only an event that passes the type and the criteria gets a processing record. A10 and A13 give a FAILED record of the expression or of the delivery.  
+
+BR-017 requires a record for "the processing of an event". The library records the processing only when the event goes to the registered function. A message that gets IGNORED (step 7), UNKNOWN (A11), a dead letter after an expression error (A10) or a dead letter because it is not an event (A13) gets no processing record. BR-024 calls the A10 and A13 dead letters a delivery failure. Readings: (a) each message gets one processing record, with FAILED for the A10 and A13 dead letters; (b) only an event that goes to the function gets one, and BR-017 says so.
+
+**Answer:** Confirmed  
+**Answered by:** Corneil du Plessis, 2026-12-16  
+**Resolved in:** UC-004 BR-017, UC-004 A13  
+
+## OQ-364: Does the limit of 1,000 live queries for each instance apply to the library?
+
+**Element:** NFR-006  
+**Raised by:** /use-case-coverage, 2026-12-16  
+**Blocking:** Yes  
+**Status:** Resolved  
+**Assumed:** The library has no limit of its own. Each listener uses one virtual thread and one Pulsar consumer.  
+
+NFR-006 says that one query service instance holds 1,000 live queries. UC-004 links NFR-006, but in UC-004 the library of the Subscriber holds the listeners, not the query service. No test shows 1,000 listeners in one instance. Readings: (a) the limit applies to the library, and a load test shows it; (b) the limit applies to the query service only, and UC-004 does not link NFR-006.
+
+**Answer:** Confirmed. NFR-006 does not apply to the library. It is Deferred until a query service runs apart from the library, and UC-004 does not link it.  
+**Answered by:** Corneil du Plessis, 2026-12-16  
+**Resolved in:** NFR-006  
+
+## OQ-365: Can the marker give the subscriber name with a second, named value?
+
+**Element:** UC-004 BR-027  
+**Raised by:** /use-case-coverage, 2026-12-16  
+**Blocking:** Yes  
+**Status:** Resolved  
+**Assumed:** The marker has the named value `subscriber` as a second name of the main value. A marker that gives two different names is not valid (A1).  
+
+BR-027 says that the subscriber name is the main value of the marker. The marker also has the named value `subscriber`, and the library rejects a marker with two different names. BR-027 does not state this value or this rejection. Readings: (a) BR-027 states the second name and the rejection; (b) the marker has the main value only, and the library removes `subscriber`.
+
+**Answer:** Confirmed  
+**Answered by:** Corneil du Plessis, 2026-12-16  
+**Resolved in:** UC-004 BR-027  
+
+## OQ-366: Does the library create the topics, the indexes and the sinks at start?
+
+**Element:** UC-004 BR-025  
+**Raised by:** /use-case-coverage, 2026-12-16  
+**Blocking:** Yes  
+**Status:** Resolved  
+**Assumed:** The library uses the start of the `core` module. So it creates the missing indexes, topics and sinks of UC-001 at start.  
+
+BR-025 says that the library loads and checks its copy of the registry. BR-014 limits the library to its own subscription and to the status, dead-letter and audit topics. Pre-2 and Pre-3 say that UC-001 creates the topics. But the library also does the setup of UC-001 steps 6 to 8 at start. Readings: (a) BR-025 and BR-014 state that the library also does this setup; (b) the library does not do the setup, and only the service does it.
+
+**Answer:** There should be a configuration class specifically for invoking the check/creation of topics. This can be explicitly included where needed.  
+**Answered by:** Corneil du Plessis, 2026-12-16  
+**Resolved in:** UC-004 BR-025  
+
+## OQ-367: What does the listener do with an event version that the registry does not hold?
+
+**Element:** UC-004 A11  
+**Raised by:** /use-case-coverage, 2026-12-16  
+**Blocking:** Yes  
+**Status:** Resolved  
+**Assumed:** The listener uses the latest version of the event type in the registry copy.  
+
+A11 covers an event type that the registry copy does not hold. No flow or rule covers a known event type with an unknown version. BR-025 says that each entry has the version 1, so this occurs only when the copies of the library and the service come from different releases. Readings: (a) the listener uses the latest version of the event type; (b) the listener handles it as A11, with the status UNKNOWN.
+
+**Answer:** Confirmed  
+**Answered by:** Corneil du Plessis, 2026-12-16  
+**Resolved in:** UC-004 BR-025  
+
+## OQ-368: Does the listener publish the event delivery before or after it acknowledges the message?
+
+**Element:** UC-004 step 10  
+**Raised by:** /use-case-coverage, 2026-12-16  
+**Blocking:** Yes  
+**Status:** Resolved  
+**Assumed:** The listener publishes the event delivery first, and then acknowledges the message.  
+
+Step 10 says that the system acknowledges the message and creates an event delivery, in this order. The library publishes the event delivery first. When Pulsar refuses the delivery, the message is not yet acknowledged, so the listener does not lose the delivery (A6, BR-016). Readings: (a) the delivery comes before the acknowledgement, and step 10 says so; (b) the acknowledgement comes first, as step 10 says now, and the library changes the order.
+
+**Answer:** The listener publishes the event delivery first, and then acknowledges the message.  
+**Answered by:** Corneil du Plessis, 2026-12-16  
+**Resolved in:** UC-004 step 7, UC-004 step 10, UC-004 A3, UC-004 A4, UC-004 A10, UC-004 A11, UC-004 BR-012  

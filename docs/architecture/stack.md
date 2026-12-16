@@ -5,7 +5,7 @@ independent of how the team documents its architecture. The Layers table says wh
 each technical layer: `/use-case-implement` runs the Skill column bottom-up, `/use-case-test` runs the Test skill
 column from the integration layer up, and `/use-case-coverage` searches for the markers in the last table.
 
-**Last updated:** 2026-12-11
+**Last updated:** 2026-12-16
 
 ## Layers
 
@@ -13,7 +13,7 @@ column from the integration layer up, and `/use-case-coverage` searches for the 
 |-------------|------------|-------|------------|----------|
 | Migration   | – (the MVP has no database) | – | – | – |
 | Persistence | Event registry loaded from an application resource and kept in memory. Apache Pulsar client for the event log (durable subscriptions), the status topics and the audit topic | – | – | `core`: `org.infosmid.event.core.registry`; `service`: `org.infosmid.event.pulsar` |
-| Service     | Spring Boot services. The service and the library keep the whole registry in memory | `spring-service` | `spring-service-test` | `service`: `org.infosmid.event.service`; `client`: `org.infosmid.event.client` |
+| Service     | Spring Boot services. The service and the library keep the whole registry in memory. The listener of UC-004 uses the Pulsar client consumer | `spring-service` | `spring-service-test` | `service`: `org.infosmid.event.service`; `core`: `org.infosmid.event.listener` (the listener of UC-004) |
 | API         | Spring Boot web (REST): publish an event (UC-002), list the event types (UC-001) and read the index status (UC-008). UC-004 is a library and has no REST layer | `spring-rest` | `spring-rest-test` | `service`: `org.infosmid.event.api` |
 | UI          | – | – | – | – |
 | E2E         | – | – | – | – |
@@ -40,7 +40,7 @@ above it and writes no tests of their own for the layers below unless a run name
 - Do not end the name with `Test` or `Tests`, because Maven Surefire then runs the class as a unit test.
 - This rule replaces the class names of the test skills and of the Markers table.
 - Maven Failsafe runs the class in `./mvnw verify`.
-- Make sure that the `pom.xml` of the module declares `maven-failsafe-plugin`. At this time, only `client` and `service` declare it.
+- Make sure that the `pom.xml` of the module declares `maven-failsafe-plugin`. At this time, `client`, `core` and `service` declare it.
 
 ## Event registry
 
@@ -62,8 +62,8 @@ Each other artifact name is `event-service-` and the directory name.
 | Module    | Contents | Depends on | Root package |
 |-----------|----------|------------|--------------|
 | `model`   | The interfaces that the client, the core and the service share | – | `org.infosmid.event.model` |
-| `core`    | All functions that the client and the service share, for example the load of the event registry | `model` | `org.infosmid.event.core` |
-| `client`  | The library of the Subscriber. It loads the event types from the application resource. It listens with Spring Pulsar (UC-004) | `core` | `org.infosmid.event.client` |
+| `core`    | All functions that the client and the service share, for example the load of the event registry. It also holds the listener of UC-004 in `org.infosmid.event.listener` | `model` | `org.infosmid.event.core` |
+| `client`  | The library of the Subscriber. It has no code of its own yet. The listener of UC-004 is in `core` | `core` | `org.infosmid.event.client` |
 | `service` | The Spring Boot application. It accepts events with HTTP and publishes them with Spring Pulsar | `core` | `org.infosmid.event` |
 
 The `service` module has these packages:
@@ -76,8 +76,9 @@ The `service` module has these packages:
 The integration tests are the `*IT` classes. Maven Failsafe runs them in `./mvnw verify`.
 They use Testcontainers with these images:
 
-- Apache Pulsar 5.0.1, in `client` and `service`.
-- Elasticsearch 9.2, in `service`.
+- Apache Pulsar 5.0.1, in `client`, `core` and `service`.
+- Elasticsearch 9.2, in `core` and `service`.
+- Toxiproxy 2.12, in `core`, for the broker failures of UC-004.
 
 ## API contract
 

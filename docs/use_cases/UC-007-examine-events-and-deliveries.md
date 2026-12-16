@@ -117,7 +117,7 @@ Elasticsearch checks the read permission of the user of Auditor and refuses a qu
 
 ### BR-008: Subscription Change Index
 
-The subscription change index holds one record for each change of a subscription (FR-125, UC-004 BR-023). Each record has an `id` that is a UUIDv7, a `timestamp`, a `change-type` and the property `event-subscription`. Auditor reads it like the other indexes.
+The subscription change index holds one record for each change of a subscription (FR-125, UC-004 BR-023). Each record has an `id` that is a UUIDv7, a `timestamp`, a `change_type` and the property `event_subscription`. Auditor reads it like the other indexes.
 
 ### BR-009: Observability Record
 

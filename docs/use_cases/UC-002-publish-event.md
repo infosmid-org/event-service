@@ -222,11 +222,11 @@ The request is a POST. It carries the payload, and these request parameters give
 - `correlation-id` gives the correlation identity (BR-002)
 - `occurred-at` gives the occurred time (BR-002)
 
-The system converts the name of each event field to kebab case: `event-id`, `event-type`, `event-version`, `producer`, `correlation-id`, `occurred-at`, `published-at`, `ingested-at`, `properties` and `payload`. A request parameter with one of these names is not a property.
+The name of each event field is in snake_case: `event_id`, `event_type`, `event_version`, `producer`, `correlation_id`, `occurred_at`, `published_at`, `ingested_at`, `properties` and `payload`. The event log and the event index use these names.
 
-The system sets `event-id`, `event-version`, `published-at` and `ingested-at` itself, and the payload is the content of the request. A request that gives `event-id`, `event-version`, `published-at`, `ingested-at`, `properties` or `payload` as a request parameter is not valid (A4). Only the four request parameters above give an event field: `event-type`, `producer`, `correlation-id` and `occurred-at`.
+The system sets `event_id`, `event_version`, `published_at` and `ingested_at` itself, and the payload is the content of the request. Only the four request parameters above give an event field: `event-type`, `producer`, `correlation-id` and `occurred-at`.
 
-The system converts the name of each other request parameter to lower camel case: it removes each hyphen and writes the letter after it in upper case. The result is the name of a property (BR-003, BR-009). For example, `order-number` gives the property `orderNumber`. Two parameters that give the same name after the conversion are one property (BR-003). A request that gives one of the four parameters above two times is not valid (A12).
+The system converts the name of each other request parameter to lower camel case: it removes each hyphen and writes the letter after it in upper case. The result is the name of a property (BR-003, BR-009). For example, `order-number` gives the property `orderNumber`. A request parameter whose name after the conversion is a reserved property name is not a property (BR-009). Such a request is not valid (A4), for example a request that gives `event-id`, `published-at` or `payload`. Two parameters that give the same name after the conversion are one property (BR-003). A request that gives one of the four parameters above two times is not valid (A12).
 
 ### BR-019: Confirmation With the Complete Event
 

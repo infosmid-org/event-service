@@ -4,7 +4,7 @@ This model covers the MVP. The event type lives in the application resource and 
 
 The event is a message on its topic. The delivery status is a message on the status topic of that topic. The audit record of a subscription is a message on the audit topic. Pulsar holds the durable subscriptions, and they are not entities here.
 
-A sink copies the event, the event delivery and the audit record into their indexes. An ingest pipeline adds the field `ingested_at` to each document.
+A sink copies the event, the event delivery and the audit record into their indexes. An ingest pipeline adds the field `ingested_at` to each document. The messages and the index documents use the attribute names in snake_case, for example `event_id` and `ingested_at` (UC-001 BR-022, UC-002 BR-018).
 
 The event type log and the audit record of an event type are deferred after the MVP (FR-118, FR-124), and this model does not show them.
 
@@ -126,8 +126,8 @@ One audit record of one change of a subscription. The system sends it to the sub
 |--------------------|------------------------------------------------------------------------------------------------------------------------------------------------|-----------|------------------|--------------------------------------------------------------|
 | id                 | Unique identifier of the record, a UUIDv7                                                                                                      | String    | 36               | Primary Key                                                  |
 | timestamp          | Time of the change                                                                                                                             | DateTime  | -                | Not Null                                                     |
-| change_type        | Kind of change. The index field is `change-type`. TIMEOUT is deferred                                                                           | String    | 15               | Not Null, Values: CREATE, RE-ESTABLISH, DELETE                       |
-| event_subscription | The subscription as JSON: name, topic, event types, age, correlation identity, properties, expressions. The index field is `event-subscription`, an object | String    | 5242880          | Not Null                                                     |
+| change_type        | Kind of change. The index field is `change_type`. TIMEOUT is deferred                                                                            | String    | 15               | Not Null, Values: CREATE, RE-ESTABLISH, DELETE                       |
+| event_subscription | The subscription as JSON: name, topic, event types, age, correlation identity, properties, expressions. The index field is `event_subscription`, an object | String    | 5242880          | Not Null                                                     |
 | ingested_at        | Time when Elasticsearch received the record. The ingest pipeline sets it in the index document (FR-127)                                         | DateTime  | -                | Optional                                                     |
 
 #### Constraints

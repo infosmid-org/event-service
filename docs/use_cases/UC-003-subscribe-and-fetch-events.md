@@ -9,7 +9,7 @@
 **Trigger:** Subscriber asks for events with a subscriber name, a topic or event types, an age and criteria  
 **Status:** Draft  
 
-**Requirements:** [FR-033, FR-045, FR-046, FR-047, FR-048, FR-049, FR-050, FR-051, FR-052, FR-053, FR-054, FR-055, FR-060, FR-062, FR-064, FR-069, FR-078, FR-080, FR-081, FR-082, FR-083, FR-085, FR-086, FR-090, FR-093, FR-096, FR-099, FR-100, FR-101, FR-102, FR-108, FR-109, FR-110, FR-111, FR-112, FR-125, FR-128, NFR-001, NFR-014, C-009, C-010, C-011, C-019, C-020](../requirements.md)  
+**Requirements:** [FR-033, FR-045, FR-046, FR-047, FR-048, FR-049, FR-050, FR-051, FR-052, FR-053, FR-054, FR-055, FR-060, FR-062, FR-064, FR-069, FR-080, FR-081, FR-082, FR-083, FR-085, FR-086, FR-090, FR-093, FR-096, FR-099, FR-100, FR-101, FR-102, FR-108, FR-109, FR-110, FR-111, FR-112, FR-125, FR-128, NFR-001, NFR-014, C-009, C-010, C-011, C-019, C-020](../requirements.md)  
 **Layers:** API
 
 ## Preconditions
@@ -78,8 +78,8 @@
 **Trigger:** The fingerprint of the criteria gives no existing subscription for the subscriber name (step 4)  
 **Flow:**
 
-1. System creates a new durable subscription, and the earlier subscriptions of the subscriber name stay as they are.
-2. System starts the new subscription at the start of the age.
+1. System creates the new durable subscription and sends its audit record, as step 4 says (BR-015). It does not create the subscription a second time.
+2. The earlier subscriptions of the subscriber name stay as they are.
 3. Use case continues at step 5.
 
 ### A7: No Event Is Available
@@ -159,7 +159,8 @@
 
 1. System checks that the subscription belongs to Subscriber, and rejects the request when it does not.
 2. System deletes the subscription with its unacknowledged messages and sends the audit record with the change type DELETE (BR-015).
-3. Use case ends.
+3. When the audit record cannot be sent, the system tries the send again up to 3 times. After the third failed retry, it reports a failure to Subscriber.
+4. Use case ends.
 
 ## Postconditions
 
@@ -213,7 +214,7 @@ The system delivers an event at least once. The Subscriber drops a repeated even
 
 ### BR-009: Own Queries Only
 
-A Subscriber receives the events of its own subscriptions only. A Subscriber has no consume permission on the event log. A Subscriber that reads through the library of UC-004 has permission on its own subscription only (FR-093, OQ-164). An Event Owner may also act as a Subscriber to any event (FR-091).
+A Subscriber receives the events of its own subscriptions only. A Subscriber has no consume permission on the event log. A Subscriber that reads through the library of UC-004 has permission on its own subscription only (FR-093, OQ-164). An Event Owner may also act as a Subscriber to any event (FR-091). For now, each Subscriber may read each topic, and the system does not check a permission to read the topic (FR-099).
 
 ### BR-010: Event Delivery
 
@@ -237,7 +238,7 @@ The system retries a retrieval until the time limit passes, and then reports a r
 
 ### BR-015: Audit Trail of the Subscription
 
-The system sends one audit record to the subscription change index for each change of a subscription (FR-125). The record has an `id` that is a UUIDv7, a `timestamp`, a `change-type` and the property `event-subscription`. The property is a JSON object with the subscription name, the event types, the topic, the age and all other criteria. The change type is CREATE for a new subscription and DELETE when Subscriber closes it (A15). The change type RE-ESTABLISH applies when the system creates a new subscription for a query after it deleted the old one (UC-006 A4). The change type TIMEOUT applies to a stale subscription that the system removes (OQ-212).
+The system sends one audit record to the subscription change index for each change of a subscription (FR-125). The record has an `id` that is a UUIDv7, a `timestamp`, a `change_type` and the property `event_subscription`. All field names of the record are in snake_case (UC-004 BR-023). The property is a JSON object with the subscription name, the event types, the topic, the age and all other criteria. The change type is CREATE for a new subscription and DELETE when Subscriber closes it (A15). The change type RE-ESTABLISH applies when the system creates a new subscription for a query after it deleted the old one (UC-006 A4). The change type TIMEOUT applies to a stale subscription that the system removes (OQ-212).
 
 ### BR-016: Request Limits
 

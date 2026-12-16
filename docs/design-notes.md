@@ -146,7 +146,7 @@ The resource is a JSON array with one entry for each event type (UC-001 BR-019):
 | `max_retry` | Optional retry limit of the registered function |
 | `ack_timeout` | Optional acknowledgement timeout of a listener |
 
-An unknown property makes an entry not valid. An entry has no batch policy, because the listener gives the batch size (FR-078).
+An unknown property makes an entry not valid.
 
 The service and the library each load their own copy of the resource from the same release. The library does not read the registry from the service. The API lists the event types and does not change them (FR-119).
 
@@ -248,7 +248,7 @@ The index is a copy for examination and audit. It can be late, and a query does 
 | event deliveries | each status topic | `id` |
 | subscription changes | `subscription:audit` | `id` |
 
-An ingest pipeline adds the field `ingested_at` to each document (FR-127). It is the default pipeline of each index.
+The events, the event deliveries and the audit records use snake_case field names, in the topics and in the indexes (UC-002 BR-018, UC-004 BR-023). An ingest pipeline adds the field `ingested_at` to each document (FR-127). It is the default pipeline of each index.
 
 ### 7.1 Mapping rules
 
@@ -258,7 +258,7 @@ The files in `service/src/main/resources/elasticsearch/` give the mappings.
 2. **`properties` of an event as `flattened`.** Each property stays searchable by exact match (FR-037).
 3. **`payload` as `object` with `enabled: false`.** The index stores the payload and does not index it (FR-038).
 4. **Typed metadata.** Identities and names are `keyword`, and times are `date` (FR-036).
-5. **`event-subscription` as `object` with typed fields.** A property criterion is a `name`, an `operator` and a `value`, so a new property name needs no new mapping.
+5. **`event_subscription` as `object` with typed fields.** A property criterion is a `name`, an `operator` and a `value`, so a new property name needs no new mapping.
 
 The event document has no topic field (OQ-085).
 
@@ -295,16 +295,15 @@ The Subscriber registers a listener in its own service. The registration has the
 | Correlation identity | Optional |
 | Property criteria | Optional. Operators `==`, `!=`, `<`, `<=`, `>`, `>=`, `matches`. The default is `==` (FR-049) |
 | Expressions | Optional SpEL expressions of at most 1,024 characters (FR-132) |
-| Batch size | Optional. The default is one event |
 
-The Pulsar client pushes the messages to the library (FR-084). The library passes the events that match to the function. The function confirms, discards or fails them. The Subscriber can unregister the listener, and the subscription stays.
+The Pulsar client pushes the messages to the library (FR-084). The library passes each event that matches to the function, one event at a time. It takes the next message only after the function gives the result of the earlier event (FR-078). The function confirms, discards or fails each event. The Subscriber can unregister the listener, and the subscription stays.
 
 An error never looks like an empty result. The library rejects these registrations and names the fault:
 
 - an unknown event type
 - event types on more than one topic, or not on the named topic
 - an age that is longer than the permitted age
-- a criterion, expression or batch size that is not valid
+- a criterion or expression that is not valid
 
 ### 8.1 Resolution of a query
 
@@ -324,7 +323,7 @@ One query is one durable subscription on one topic. The subscription keeps the p
 ### 9.1 How a listener runs
 
 ```
-register(subscriberName, query, function, batchSize):
+register(subscriberName, query, function):
     topic = resolve(query)                        # one topic, §8.1
     check(query.age <= permittedAge)
     name = subscriberName + fingerprint(query)    # the age is not a part
@@ -338,13 +337,13 @@ register(subscriberName, query, function, batchSize):
         message = next()
         if event type is not in the registry:  status(UNKNOWN); ack; continue
         if not passes(message, criteria):      status(IGNORED); ack; continue
-        result = function(batch)
+        result = function(event)                  # one event, wait for the result
         # confirm: ack, DELIVERED
         # discard: ack, DISCARDED
         # fail or timeout: FAILED, try again up to the retry limit
 ```
 
-The fingerprint includes the topic, the event types, the correlation identity, the property criteria and the expressions. Their order does not change it. Listeners with one subscriber name and one fingerprint share the subscription.
+The fingerprint includes the topic, the event types, the correlation identity, the property criteria and the expressions. Their order does not change it. Listeners with one subscriber name and one fingerprint share the subscription. The shared subscription splits the events between them, and each event goes to one listener. One listener alone gets the events in the order of the subscription. Listeners that share it have no order between their events (UC-004 BR-003, BR-005).
 
 When the library cannot send the audit record, it removes the subscription that it created (UC-004 A2).
 
@@ -370,11 +369,11 @@ An expression comes from the code of the Subscriber and runs in its service. Do 
 
 ### 9.4 Retry, dead letter and failures
 
-- The event type gives the retry limit and the acknowledgement timeout. A batch uses the shortest timeout of its events.
+- The event type of each event gives its retry limit and its acknowledgement timeout.
 - At the retry limit, the message goes to `<topic>:dlq` with the status DEAD_LETTERED. One message does not block the listener.
 - An expression that gives an error is a failed delivery (UC-004 A10).
-- A slow function stops the retrieval until it can take more events. A slow reader does not change the log.
-- When Pulsar does not answer, the library tries again with a delay of 5 s to 60 s. It reports the problem after 5 retries and continues to try (UC-004 BR-016).
+- A slow function stops the retrieval until it gives the result of the earlier event. A slow reader does not change the log.
+- When Pulsar does not answer, the library tries again with a delay of 5 s to 60 s. It reports the problem after 5 retries and continues to try. The count of failed retries resets when a message arrives, when the connection comes back, or after the report (UC-004 BR-016).
 
 ### 9.5 The clock assumption
 
@@ -405,7 +404,7 @@ The library writes one message on `<topic>:status` for each event that it handle
 
 The system deletes no status message itself. After the retention of the status topic, the index is the only record of an event delivery (FR-113).
 
-The audit record of a subscription has an `id`, a `timestamp`, a `change-type` (CREATE or RE-ESTABLISH) and the `event-subscription` as JSON (FR-125).
+The audit record of a subscription has an `id`, a `timestamp`, a `change_type` (CREATE, RE-ESTABLISH or DELETE) and the `event_subscription` as JSON (FR-125). All field names of the record are in snake_case.
 
 ## 12. Operation
 
@@ -501,7 +500,7 @@ A design rule or a use case rule for a deferred function does not apply to the M
 
 ## Implementing EventListener
 
-This section describes the design of the library of the Subscriber (UC-004). It shows the first draft of the interface and the service.
+This section describes the design of the library of the Subscriber (UC-004).
 
 ```plantuml
 @startuml
@@ -511,50 +510,60 @@ interface EventListener {
     boolean replaySubscription()
     Optional<String> topic()
     Set<String> eventTypes()
-    boolean processEvent(Event event)
+    Optional<String> correlationId()
+    List<PropertyCriterion> properties()
+    List<String> expressions()
+    EventResult processEvent(Event event)
 }
 
 class EventListenerService {
-    EventRegistry eventRegistry
-    Map<String, EventListener> registeredListeners
+    configure()
     addListener(EventListener listener)
     stopListener(EventListener listener)
-    handleShutdownEvent()    
+}
+
+enum EventResult {
+    CONFIRM
+    DISCARD
+    FAIL
 }
 
 @enduml
 ```
 
+Each method of `EventListener` except `subscriber()` and `processEvent(Event)` has a default. A function with the `@Listener` marker gives the same values (UC-004 BR-027).
+
 ### Topic of the listener
 
 1. The `EventListenerService` uses the event registry to find the topic when the listener gives event types only.
-2. All event types of the listener must have the same topic. If they do not, the listener does not start.
-3. When the set of event types is empty, the listener must give a topic.
+2. All event types of the listener must have the same topic. If they do not, the registration is not valid (UC-004 A1).
+3. When the set of event types is empty, the listener must give a topic. The query then uses all event types of that topic.
 
 ### Start and stop
 
-1. The `EventListenerService` adds a handler to the shutdown event of Spring.
-2. The handler sets a flag and stops all running listener threads.
-3. For each listener, the service creates one thread. The thread manages the operations of that listener.
-4. The service uses the `<topic>-<EventListener.subscriber()>` as the topic name to establish the subscription with the Spring Pulsar client.
-5. The flag `replaySubscription` selects the start of the subscription:
-    - When the subscription exists and the flag is false, the reads continue from the last position.
-    - When the flag is true, the service deletes the subscription and creates it again. The new start is the current time minus the age.
-    - The audit records are sent after the events.
+1. At start, the service registers each bean that is an `EventListener` and each function with the marker (UC-004 BR-028).
+2. The name of the subscription is the subscriber name and a fingerprint of the query (§9.1).
+3. The flag `replaySubscription` selects the start of the subscription:
+    - When the subscription exists and the flag is false, the reads continue from the last position. The audit record is RE-ESTABLISH.
+    - When the flag is true, the service deletes the subscription and creates it again. The new start is the current time minus the age. The audit records are DELETE, then CREATE.
+4. For each listener, the service starts one virtual thread with one shared consumer.
+5. `stopListener` stops the thread. The subscription and its position stay.
 
 ### Loop of the thread
 
-The thread repeats these steps until the service detects the shutdown. The steps run in one Pulsar transaction:
+The thread repeats these steps while the listener is registered:
 
-1. The thread reads the next message from the subscription.
-2. The thread creates the `Event` object from the message.
-3. The thread checks that the attributes and the properties of the event match the metadata of the message.
-4. When the event type is in the set of event types, or the set is empty, the thread calls `processEvent` on the listener.
-5. The thread acknowledges the message to Pulsar in two cases:
-    - `processEvent` gives true.
-    - The event type filter excluded the event.
+1. The thread receives one message from the subscription.
+2. When the message is not an event, the thread moves it to the dead-letter topic.
+3. When the event type is unknown or the event does not pass the query, the thread creates the event delivery UNKNOWN or IGNORED, and acknowledges the message.
+4. The thread calls `processEvent` with the one event, and waits for the result or the acknowledgement timeout of the event type.
+5. The result gives the next step:
+    - `CONFIRM`: the event delivery DELIVERED, then the acknowledgement.
+    - `DISCARD`: the event delivery DISCARDED, then the acknowledgement.
+    - `FAIL`, an exception or a timeout: the event delivery FAILED, then a new call up to the retry limit. At the limit, the message goes to the dead-letter topic with the event delivery DEAD_LETTERED.
+6. Only then does the thread receive the next message (UC-004 BR-007).
 
-After the transaction, the thread creates the event delivery. It publishes it to the status topic and waits for the acknowledgement of Pulsar.
+The thread publishes the event delivery before it acknowledges the message. So a crash gives a repeat and never a gap (UC-004 BR-010).
 
 
 ## Sources

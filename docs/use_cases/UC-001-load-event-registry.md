@@ -215,7 +215,7 @@ An event type name is a series of words that dots separate. A word has one or mo
 
 ### BR-016: Audit Trail of the Event Type
 
-Deferred after the MVP. The system sends one audit record to the event type change index for each change of a registry entry (FR-124).
+Deferred after the MVP. The system sends one audit record to the event type change index for each change of a registry entry (FR-124). The field names of the record are in snake_case, as in the subscription audit record (UC-004 BR-023).
 
 ### BR-017: Change Is All or Nothing
 
@@ -262,9 +262,9 @@ At each start, the system creates each missing index in Elasticsearch, before it
 - the event delivery index
 - the subscription change index
 
-Each index has a strict mapping, so it refuses a document with an unknown field (FR-039). The fields are those of its entity in the entity model, with `ingested_at`. The metadata has typed fields (FR-036). The properties of an event are one flattened field (FR-037). The index keeps the payload and does not index it (FR-038). The event identity is the document identity of an event (FR-015). The system never deletes an existing index and never changes its mapping.
+Each index has a strict mapping, so it refuses a document with an unknown field (FR-039). The fields are those of its entity in the entity model, with `ingested_at`. Each field name is the attribute name in snake_case, for example `event_id` and `change_type`. The metadata has typed fields (FR-036). The properties of an event are one flattened field (FR-037). The index keeps the payload and does not index it (FR-038). The event identity is the document identity of an event (FR-015). The system never deletes an existing index and never changes its mapping.
 
-The property `event-subscription` of a subscription change is a JSON object, and its mapping type is `object`. The object has typed fields for the fields that UC-004 BR-023 names. A property name of a criterion is a value of the field `name` in `properties`, so a new property name needs no mapping change.
+The property `event_subscription` of a subscription change is a JSON object, and its mapping type is `object`. The object has typed fields for the fields that UC-004 BR-023 names. A property name of a criterion is a value of the field `name` in `properties`, so a new property name needs no mapping change.
 
 ### BR-023: Global Values
 
