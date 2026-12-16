@@ -9,10 +9,12 @@ import co.elastic.clients.json.JsonData;
 import org.infosmid.event.model.SetupException;
 import org.infosmid.event.config.EventProperties;
 import org.springframework.core.io.ClassPathResource;
-import org.springframework.stereotype.Component;
 
-/** Creates the ingest pipeline and the indexes. It never deletes or changes an index. */
-@Component
+/**
+ * Creates the ingest pipeline and the indexes. It never deletes or changes an index. Only an
+ * application that includes {@link org.infosmid.event.service.EnableEventLogSetup} has this
+ * bean.
+ */
 public class IndexSetup {
 
     private final ElasticsearchClient client;

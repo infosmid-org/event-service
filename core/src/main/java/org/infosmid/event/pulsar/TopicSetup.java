@@ -16,13 +16,12 @@ import org.infosmid.event.model.SetupException;
 import org.infosmid.event.model.EventRegistry;
 import org.infosmid.event.config.EventProperties;
 import org.springframework.pulsar.core.PulsarAdministration;
-import org.springframework.stereotype.Component;
 
 /**
  * Creates the topics and their sinks, and raises a retention. It never deletes or compacts
- * a topic. A failed call is not tried again.
+ * a topic. A failed call is not tried again. Only an application that includes
+ * {@link org.infosmid.event.service.EnableEventLogSetup} has this bean.
  */
-@Component
 public class TopicSetup {
 
     // UC-001 BR-020: No topic of an event type can have this name, because of the ':'.
@@ -54,8 +53,8 @@ public class TopicSetup {
             // UC-001 BR-020: The audit topic is in the event log namespace and has a sink.
             var audit = properties.registryDefaults().topicName(AUDIT_TOPIC);
             createTopic(admin, audit, properties.log().maxRetention());
-            // UC-004 BR-023: The audit record has field names with hyphens. A schema of Avro
-            // does not permit them, so the audit topic has no schema and the sink reads JSON.
+            // UC-004 BR-023: The audit record goes as JSON without a schema, and the sink
+            // reads JSON.
             createSink(admin, audit, index.subscriptionChanges(), "id", false);
         } catch (PulsarClientException e) {
             throw new SetupException("the Pulsar administration client", e);
