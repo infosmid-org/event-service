@@ -31,12 +31,20 @@ public class TestcontainersConfiguration {
         return Containers.PROPERTIES;
     }
 
+    /** Gives the network of the containers. Pulsar has the name {@code pulsar} on it. */
+    public static Network network() {
+        properties();
+        return Containers.NETWORK;
+    }
+
     private static final class Containers {
+
+        private static final Network NETWORK = Network.newNetwork();
 
         private static final Map<String, String> PROPERTIES = start();
 
         private static Map<String, String> start() {
-            var network = Network.newNetwork();
+            var network = NETWORK;
             // The tests use plain HTTP without authentication.
             var elasticsearch = new ElasticsearchContainer(DockerImageName
                     .parse("docker.elastic.co/elasticsearch/elasticsearch:9.2.8"))
@@ -47,6 +55,7 @@ public class TestcontainersConfiguration {
             var pulsar = new PulsarContainer(
                     DockerImageName.parse("apachepulsar/pulsar:5.0.1"))
                     .withNetwork(network)
+                    .withNetworkAliases("pulsar")
                     .withFunctionsWorker()
                     // Pulsar keeps an idle topic. A test that needs a topic to be absent
                     // deletes it.
