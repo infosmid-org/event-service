@@ -47,7 +47,7 @@ final class QueryResolver {
                 listener.age(), criteria);
     }
 
-    // UC-004 BR-018: A registration has a subscriber name, a function and a batch size.
+    // UC-004 BR-018: A registration has a subscriber name and a function.
     private static void checkRegistration(EventListener listener) {
         var subscriber = listener.subscriber();
         if (subscriber == null || subscriber.isBlank()) {
@@ -63,11 +63,6 @@ final class QueryResolver {
             throw new InvalidListenerException("The subscriber name has "
                     + subscriber.length() + " characters. The maximum is " + MAX_SUBSCRIBER
                     + ".");
-        }
-        // UC-004 BR-018: A batch size is 1 or more.
-        if (listener.batchSize() < 1) {
-            throw new InvalidListenerException("The batch size " + listener.batchSize()
-                    + " is not valid. A batch size is 1 or more.");
         }
         if (listener.age().isNegative()) {
             throw new InvalidListenerException("The age " + listener.age()

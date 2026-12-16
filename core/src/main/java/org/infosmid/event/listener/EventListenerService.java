@@ -2,9 +2,8 @@ package org.infosmid.event.listener;
 
 import java.time.Clock;
 import java.util.Collections;
-import java.util.ArrayList;
 import java.util.IdentityHashMap;
-import java.util.List;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 import io.micrometer.observation.ObservationRegistry;
@@ -85,13 +84,27 @@ public class EventListenerService
      */
     // UC-004 BR-028: The system registers each listener bean and each marked function at start.
     public void configure() {
-        var found = new ArrayList<>(context.getBeansOfType(EventListener.class).values());
-        found.addAll(markedFunctions());
-        found.forEach(this::addListener);
+        // The key names the component and the function of each listener.
+        var found = new LinkedHashMap<String, EventListener>();
+        context.getBeansOfType(EventListener.class)
+                .forEach((name, bean) -> found.put("the bean '" + name + "'", bean));
+        markedFunctions(found);
+        found.forEach((where, listener) -> {
+            try {
+                addListener(listener);
+            } catch (InvalidListenerException e) {
+                throw invalid(where, e);
+            }
+        });
     }
 
-    private List<EventListener> markedFunctions() {
-        var found = new ArrayList<EventListener>();
+    // UC-004 BR-028: A registration that is not valid names the component and the function.
+    private static InvalidListenerException invalid(String where, InvalidListenerException e) {
+        return new InvalidListenerException("The listener of " + where + " is not valid: "
+                + e.getMessage(), e);
+    }
+
+    private void markedFunctions(Map<String, EventListener> found) {
         for (var name : context.getBeanNamesForType(Object.class)) {
             var type = context.getType(name);
             if (type == null || name.startsWith("scopedTarget.") || !context.isSingleton(name)
@@ -104,11 +117,21 @@ public class EventListenerService
             if (!methods.isEmpty()) {
                 var bean = context.getBean(name);
                 // UC-004 BR-027: The system creates one listener for each marked function.
-                methods.forEach((method, marker) ->
-                        found.add(SimpleEventListener.of(bean, method, marker)));
+                methods.forEach((method, marker) -> {
+                    var where = "the bean '" + name + "', function "
+                            + SimpleEventListener.describe(method);
+                    try {
+                        found.put(where, SimpleEventListener.of(bean, method, marker));
+                    } catch (InvalidListenerException e) {
+                        // UC-004 A1 and BR-017: A marker that is not valid gives INVALID_INPUT.
+                        ListenerObservations.invalid(observations, ListenerObservations.REGISTER,
+                                marker.value().isEmpty() ? marker.subscriber() : marker.value(),
+                                e);
+                        throw invalid(where, e);
+                    }
+                });
             }
         }
-        return found;
     }
 
     /**
@@ -122,7 +145,8 @@ public class EventListenerService
      *                                          register the listener again
      */
     public void addListener(EventListener listener) {
-        ListenerObservations.observe(observations, ListenerObservations.REGISTER, () -> {
+        ListenerObservations.observe(observations, ListenerObservations.REGISTER,
+                listener.subscriber(), () -> {
             synchronized (registeredListeners) {
                 if (registeredListeners.containsKey(listener)) {
                     return null;

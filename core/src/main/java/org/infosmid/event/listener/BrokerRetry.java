@@ -9,8 +9,8 @@ import org.slf4j.LoggerFactory;
 
 /**
  * Tries an operation on Pulsar again (UC-004 A6 and BR-016). The delay doubles after each
- * failure, up to the longest delay. After the permitted retries, it reports the problem and
- * goes on at the longest delay, while the listener runs.
+ * failure, up to the longest delay. After the permitted retries, it reports the problem,
+ * starts the count and the delay again, and goes on while the listener runs.
  */
 final class BrokerRetry {
 
@@ -34,13 +34,15 @@ final class BrokerRetry {
     }
 
     private final String subscription;
+    private final String subscriber;
     private final ListenerProperties properties;
     private final ObservationRegistry observations;
     private final BooleanSupplier running;
 
-    BrokerRetry(String subscription, ListenerProperties properties,
+    BrokerRetry(String subscription, String subscriber, ListenerProperties properties,
             ObservationRegistry observations, BooleanSupplier running) {
         this.subscription = subscription;
+        this.subscriber = subscriber;
         this.properties = properties;
         this.observations = observations;
         this.running = running;
@@ -55,17 +57,29 @@ final class BrokerRetry {
                 if (!running.getAsBoolean() || e instanceof InterruptedException) {
                     throw new Stopped();
                 }
-                failures++;
-                if (failures == properties.messageBusMaxRetries() + 1L) {
-                    log.error("The listener {} cannot {} after {} retries: {}", subscription,
-                            operation, properties.messageBusMaxRetries(), e.toString());
-                    ListenerObservations.failed(observations,
-                            ListenerObservations.BROKER, e);
-                }
-                pause(delay(failures));
+                failures = failed(operation, e, failures + 1);
             }
         }
         throw new Stopped();
+    }
+
+    /**
+     * UC-004 BR-016: handles failure number {@code failures} of one operation. It reports the
+     * problem after the permitted retries, and waits a delay that doubles after each failure.
+     *
+     * @return the count to continue with: zero after a report, else {@code failures}
+     */
+    long failed(String operation, Exception e, long failures) {
+        if (failures > properties.messageBusMaxRetries()) {
+            log.error("The listener {} cannot {} after {} retries: {}", subscription,
+                    operation, properties.messageBusMaxRetries(), e.toString());
+            ListenerObservations.failed(observations, ListenerObservations.BROKER, subscriber, e);
+            // UC-004 BR-016: A report resets the count. The next delay is the first delay.
+            pause(delay(1));
+            return 0;
+        }
+        pause(delay(failures));
+        return failures;
     }
 
     void run(String operation, VoidOperation call) {

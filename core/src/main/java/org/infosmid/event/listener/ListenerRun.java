@@ -1,10 +1,7 @@
 package org.infosmid.event.listener;
 
 import java.nio.charset.StandardCharsets;
-import java.time.Duration;
-import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.List;
 import java.util.concurrent.TimeUnit;
 
 import io.micrometer.observation.ObservationRegistry;
@@ -24,7 +21,7 @@ import org.slf4j.LoggerFactory;
 
 /**
  * The thread of one listener (UC-004 steps 5 to 10). It reads the messages of the
- * subscription in order, checks the criteria, passes the events to the registered function
+ * subscription in order, checks the criteria, passes each event to the registered function
  * and publishes the event deliveries.
  */
 final class ListenerRun implements Runnable {
@@ -37,7 +34,6 @@ final class ListenerRun implements Runnable {
     private final PulsarClient client;
     private final EventRegistry registry;
     private final Deliveries deliveries;
-    private final ListenerProperties properties;
     private final ObservationRegistry observations;
     private final EventReader reader = new EventReader();
     private final BrokerRetry broker;
@@ -57,9 +53,9 @@ final class ListenerRun implements Runnable {
         this.client = client;
         this.registry = registry;
         this.deliveries = deliveries;
-        this.properties = properties;
         this.observations = observations;
-        this.broker = new BrokerRetry(subscription, properties, observations, () -> running);
+        this.broker = new BrokerRetry(subscription, listener.subscriber(), properties,
+                observations, () -> running);
         this.function = new FunctionCall(listener, subscription, observations);
     }
 
@@ -80,17 +76,22 @@ final class ListenerRun implements Runnable {
 
     @Override
     public void run() {
+        long lost = 0;
         while (running) {
             Consumer<byte[]> consumer = null;
             try {
                 consumer = broker.run("connect to the subscription " + subscription, this::connect);
+                // UC-004 BR-016: A connection that comes back resets the count.
+                lost = 0;
                 consume(consumer);
             } catch (BrokerRetry.Stopped e) {
                 break;
             } catch (Exception e) {
                 // UC-004 A6: The system continues from the position of the subscription.
+                // UC-004 BR-016: A new connection or a report resets the count.
                 log.warn("The listener {} lost its consumer: {}", subscription, e.toString());
-                broker.pause(properties.retryDelay());
+                lost = broker.failed("receive from the subscription " + subscription, e,
+                        lost + 1);
             } finally {
                 close(consumer);
             }
@@ -99,38 +100,44 @@ final class ListenerRun implements Runnable {
 
     // UC-004 BR-001: The subscription exists before the first read.
     // UC-004 BR-002: One subscription gives the events before and after the registration.
-    // UC-004 BR-005: A failover subscription keeps the order that the subscription gives.
+    // UC-004 BR-003: Listeners that share the subscription split its events.
+    // UC-004 BR-005: The order holds for one listener; shared listeners have no order.
     // UC-004 BR-013: The Pulsar client pushes the messages to the library.
     // UC-004 BR-014: The consumer uses the subscription of its own query only.
     // UC-004 BR-022: A listener that registers again continues at the position.
     private Consumer<byte[]> connect() throws PulsarClientException {
         return client.newConsumer(Schema.BYTES).topic(query.fullTopic())
-                .subscriptionName(subscription).subscriptionType(SubscriptionType.Failover)
+                .subscriptionName(subscription).subscriptionType(SubscriptionType.Shared)
                 .subscribe();
     }
 
+    // UC-004 BR-007: The listener takes one message and handles it before the next one.
+    // UC-004 BR-009: A received event goes to the function at once, with no wait.
     private void consume(Consumer<byte[]> consumer) throws PulsarClientException {
-        var batch = new ArrayList<Pending>();
+        long disconnected = 0;
         while (running) {
-            // UC-004 BR-009: A batch that is not full waits only for the idle time.
-            var wait = batch.isEmpty() ? Duration.ofSeconds(1) : properties.idleWait();
-            var message = consumer.receive((int) wait.toMillis(), TimeUnit.MILLISECONDS);
+            var message = consumer.receive(1, TimeUnit.SECONDS);
             if (message != null) {
-                accept(consumer, message, batch);
+                // UC-004 BR-016: A received message resets the count of failed retries.
+                disconnected = 0;
+                accept(consumer, message);
             }
-            // UC-004 BR-007: A batch holds at most one batch size of events.
-            if (!batch.isEmpty() && (message == null || batch.size() >= listener.batchSize())) {
-                var pending = List.copyOf(batch);
-                batch.clear();
-                ListenerObservations.observe(observations, ListenerObservations.PROCESS,
-                        () -> deliver(consumer, pending));
+            else if (!consumer.isConnected()) {
+                // UC-004 BR-016: A consumer without a connection is a failed retrieval.
+                // The Pulsar client connects again. The delay doubles until it does.
+                disconnected = broker.failed("receive from the subscription " + subscription,
+                        new PulsarClientException("The consumer has no connection to Pulsar"),
+                        disconnected + 1);
+            }
+            else if (disconnected > 0) {
+                // UC-004 BR-016: The connection came back, so the count resets.
+                disconnected = 0;
             }
         }
     }
 
-    // UC-004 steps 6 and 7, A10 and A11.
-    private void accept(Consumer<byte[]> consumer, Message<byte[]> message,
-            List<Pending> batch) {
+    // UC-004 steps 6 and 7, A10, A11 and A13.
+    private void accept(Consumer<byte[]> consumer, Message<byte[]> message) {
         Event event;
         try {
             event = reader.read(message.getValue());
@@ -146,7 +153,13 @@ final class ListenerRun implements Runnable {
             return;
         }
         switch (verdict(consumer, message, event, type)) {
-            case PASS -> batch.add(new Pending(message, event, type));
+            case PASS -> {
+                var pending = new Pending(message, event, type);
+                // UC-004 BR-017: A dead-lettered event gives the outcome FAILED.
+                ListenerObservations.observe(observations, ListenerObservations.PROCESS,
+                        listener.subscriber(), () -> deliver(consumer, pending),
+                        delivered -> !delivered);
+            }
             case NO -> {
                 // UC-004 step 7: A message that does not pass is IGNORED and acknowledged.
                 status(event, DeliveryStatus.IGNORED, 1, true, "The criteria of the query exclude the event");
@@ -176,7 +189,8 @@ final class ListenerRun implements Runnable {
                 log.error("The expression '{}' failed on the message {}: {}",
                         failure.expression(), new String(message.getValue(),
                                 StandardCharsets.UTF_8), failure.getMessage());
-                ListenerObservations.failed(observations, ListenerObservations.EXPRESSION, failure);
+                ListenerObservations.failed(observations, ListenerObservations.EXPRESSION,
+                        listener.subscriber(), failure);
                 // UC-004 A10: The delivery fails and the system tries the message again.
                 var reason = "The expression '" + failure.expression() + "' failed: "
                         + failure.getMessage();
@@ -189,27 +203,27 @@ final class ListenerRun implements Runnable {
         }
     }
 
-    // UC-004 steps 8 to 10, A3 and A4.
-    private Void deliver(Consumer<byte[]> consumer, List<Pending> batch) {
-        var pending = batch;
-        while (running && !pending.isEmpty()) {
-            var outcome = function.call(pending);
-            var remaining = new ArrayList<Pending>();
-            for (int i = 0; i < pending.size(); i++) {
-                var item = pending.get(i);
-                switch (outcome.results().get(i)) {
-                    case CONFIRM -> confirm(consumer, item);
-                    case DISCARD -> discard(consumer, item);
-                    case FAIL -> {
-                        if (!fail(consumer, item, outcome.reason())) {
-                            remaining.add(item);
-                        }
+    /** UC-004 steps 8 to 10, A3 and A4. Returns false when the event went to the dead letter. */
+    private Boolean deliver(Consumer<byte[]> consumer, Pending item) {
+        while (running) {
+            var outcome = function.call(item);
+            switch (outcome.result()) {
+                case CONFIRM -> {
+                    confirm(consumer, item);
+                    return true;
+                }
+                case DISCARD -> {
+                    discard(consumer, item);
+                    return true;
+                }
+                case FAIL -> {
+                    if (fail(consumer, item, outcome.reason())) {
+                        return false;
                     }
                 }
             }
-            pending = remaining;
         }
-        return null;
+        return true;
     }
 
     private void confirm(Consumer<byte[]> consumer, Pending item) {
@@ -231,7 +245,7 @@ final class ListenerRun implements Runnable {
         log.error("The delivery of the event {} failed in the attempt {}: {}",
                 item.event.eventId(), item.attempt, reason);
         ListenerObservations.failed(observations, ListenerObservations.DELIVERY,
-                new IllegalStateException(reason));
+                listener.subscriber(), new IllegalStateException(reason));
         // UC-004 BR-008: A message at the retry limit goes to the dead letter.
         if (item.atRetryLimit()) {
             deadLetter(consumer, item.message, item.event, item.attempt, reason);
@@ -250,15 +264,16 @@ final class ListenerRun implements Runnable {
         log.error("The event {} is in the dead-letter topic of {} after {} attempts: {}",
                 event.eventId(), query.topic(), attempt, reason);
         ListenerObservations.failed(observations, ListenerObservations.DELIVERY,
-                new IllegalStateException(reason));
+                listener.subscriber(), new IllegalStateException(reason));
     }
 
-    // A message that is not an event goes to the dead-letter topic, so the listener goes on.
+    // UC-004 A13: A message that is not an event goes to the dead-letter topic.
     private void unreadable(Consumer<byte[]> consumer, Message<byte[]> message,
             RuntimeException problem) {
         log.error("The message {} on {} is not an event: {}", message.getMessageId(),
                 query.topic(), problem.getMessage());
-        ListenerObservations.failed(observations, ListenerObservations.DELIVERY, problem);
+        ListenerObservations.failed(observations, ListenerObservations.DELIVERY,
+                listener.subscriber(), problem);
         sendDeadLetter(message);
         acknowledge(consumer, message);
     }

@@ -1,8 +1,5 @@
 package org.infosmid.event.listener;
 
-import java.util.Collections;
-import java.util.Comparator;
-import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
@@ -14,11 +11,11 @@ import org.infosmid.event.model.EventListener;
 import org.infosmid.event.model.EventResult;
 import org.jspecify.annotations.Nullable;
 
-/** Calls the registered function for a batch and limits the time of the call. */
+/** Calls the registered function for one event and limits the time of the call. */
 final class FunctionCall {
 
-    /** The results of one call, one for each event, and the reason of a failure. */
-    record Result(List<EventResult> results, @Nullable String reason) {
+    /** The result of one call, and the reason of a failure. */
+    record Result(EventResult result, @Nullable String reason) {
     }
 
     private final EventListener listener;
@@ -32,35 +29,35 @@ final class FunctionCall {
         this.observations = observations;
     }
 
-    // UC-004 BR-015: A batch uses the shortest acknowledgement timeout of its events.
-    Result call(List<Pending> pending) {
-        var events = pending.stream().map(p -> p.event).toList();
-        var timeout = pending.stream().map(p -> p.type.ackTimeout())
-                .min(Comparator.naturalOrder()).orElseThrow();
+    // UC-004 BR-007: The function gets one event, and the call waits for its result.
+    // UC-004 BR-015: The event type gives the acknowledgement timeout of the call.
+    Result call(Pending pending) {
+        var timeout = pending.type.ackTimeout();
         // UC-004 BR-017: Each call of the registered function has its own record.
-        var observation = Observation.createNotStarted(ListenerObservations.CALL, observations)
-                .start();
+        var observation = ListenerObservations.start(observations, ListenerObservations.CALL,
+                listener.subscriber());
         var outcome = "FAILED";
-        var future = CompletableFuture.supplyAsync(() -> listener.processEvents(events),
+        var future = CompletableFuture.supplyAsync(() -> listener.processEvent(pending.event),
                 task -> Thread.ofVirtual().name("function-" + subscription).start(task));
         try {
-            var results = future.get(timeout.toNanos(), TimeUnit.NANOSECONDS);
-            if (results == null || results.size() != events.size()) {
-                return failure(events.size(), "The registered function gives "
-                        + (results == null ? "no" : results.size()) + " results for "
-                        + events.size() + " events", observation);
+            var result = future.get(timeout.toNanos(), TimeUnit.NANOSECONDS);
+            if (result == null) {
+                return failure("The registered function gives no result", observation);
+            }
+            // UC-004 BR-017: A failure that the function reports is the outcome FAILED.
+            if (result == EventResult.FAIL) {
+                return failure("The registered function reports a failure", observation);
             }
             outcome = "SUCCESS";
-            return new Result(List.copyOf(results), "The registered function reports a failure");
+            return new Result(result, null);
         } catch (TimeoutException e) {
             // UC-004 A3: No answer within the acknowledgement timeout is a failure.
             future.cancel(true);
-            return failure(events.size(), "The registered function does not answer within "
-                    + timeout, observation);
+            return failure("The registered function does not answer within " + timeout,
+                    observation);
         } catch (ExecutionException e) {
             observation.error(e.getCause());
-            return failure(events.size(), "The registered function fails: " + e.getCause(),
-                    null);
+            return failure("The registered function fails: " + e.getCause(), null);
         } catch (InterruptedException e) {
             future.cancel(true);
             Thread.currentThread().interrupt();
@@ -70,10 +67,10 @@ final class FunctionCall {
         }
     }
 
-    private static Result failure(int count, String reason, @Nullable Observation observation) {
+    private static Result failure(String reason, @Nullable Observation observation) {
         if (observation != null) {
             observation.error(new IllegalStateException(reason));
         }
-        return new Result(Collections.nCopies(count, EventResult.FAIL), reason);
+        return new Result(EventResult.FAIL, reason);
     }
 }

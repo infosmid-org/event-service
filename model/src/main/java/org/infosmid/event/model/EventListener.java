@@ -53,25 +53,11 @@ public interface EventListener {
         return List.of();
     }
 
-    /** Gives the largest number of events in one batch, 1 or more (UC-004 BR-007). */
-    default int batchSize() {
-        return 1;
-    }
-
     /**
-     * Processes one event that passed the query.
+     * Processes one event that passed the query. The system passes one event at a time and
+     * waits for the result before it passes the next event (UC-004 BR-007).
      *
      * @return the result. {@link EventResult#FAIL} and an exception both start a retry (UC-004 A3)
      */
     EventResult processEvent(Event event);
-
-    /**
-     * Processes one batch of events in the order of the subscription (UC-004 BR-005).
-     *
-     * @return one result for each event, in the same order. The default calls
-     *         {@link #processEvent(Event)} for each event
-     */
-    default List<EventResult> processEvents(List<Event> events) {
-        return events.stream().map(this::processEvent).toList();
-    }
 }
