@@ -92,24 +92,24 @@ final class Deliveries {
 
     /**
      * UC-004 BR-023: publishes one audit record to the subscription audit topic. The field
-     * names have hyphens, so the record goes as JSON without a schema.
+     * names are in snake_case. The record goes as JSON without a schema.
      */
     void audit(String auditTopic, String changeType, String subscription, ListenerQuery query) {
         var value = mapper.createObjectNode()
                 .put("id", identities.next())
                 .put("timestamp", clock.instant().toString())
-                .put("change-type", changeType);
-        ObjectNode subscriptionNode = value.putObject("event-subscription");
+                .put("change_type", changeType);
+        ObjectNode subscriptionNode = value.putObject("event_subscription");
         subscriptionNode.put("name", subscription).put("topic", query.topic());
         if (!query.eventTypes().isEmpty()) {
-            var types = subscriptionNode.putArray("event-types");
+            var types = subscriptionNode.putArray("event_types");
             query.eventTypes().forEach(types::add);
         }
         if (!query.age().isZero()) {
             subscriptionNode.put("age", query.age().toString());
         }
         if (query.correlationId() != null) {
-            subscriptionNode.put("correlation-id", query.correlationId());
+            subscriptionNode.put("correlation_id", query.correlationId());
         }
         if (!query.properties().isEmpty()) {
             var properties = subscriptionNode.putArray("properties");

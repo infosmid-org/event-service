@@ -32,8 +32,8 @@ import org.springframework.web.bind.annotation.RestController;
  * The publish of an event. The body of the request is the payload. The query parameters
  * {@code event-type}, {@code producer}, {@code correlation-id} and {@code occurred-at}
  * give those values. Each other query parameter gives a property, and its name is
- * in lower camel case. A parameter with the kebab case name of another event field is
- * reserved (UC-002 BR-018, BR-009, A4). The controller checks and converts the request
+ * in lower camel case. A parameter whose converted name is a reserved property name is
+ * not valid (UC-002 BR-018, BR-009, A4). The controller checks and converts the request
  * parameters. The service gets the converted values.
  */
 @RestController

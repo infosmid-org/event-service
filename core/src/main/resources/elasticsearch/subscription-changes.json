@@ -4,15 +4,15 @@
     "properties": {
       "id": { "type": "keyword" },
       "timestamp": { "type": "date" },
-      "change-type": { "type": "keyword" },
-      "event-subscription": {
+      "change_type": { "type": "keyword" },
+      "event_subscription": {
         "type": "object",
         "properties": {
           "name": { "type": "keyword" },
           "topic": { "type": "keyword" },
-          "event-types": { "type": "keyword" },
+          "event_types": { "type": "keyword" },
           "age": { "type": "keyword" },
-          "correlation-id": { "type": "keyword" },
+          "correlation_id": { "type": "keyword" },
           "properties": {
             "type": "object",
             "properties": {
